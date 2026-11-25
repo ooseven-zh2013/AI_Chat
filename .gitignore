@@ -1,0 +1,28 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+ai.properties
+keystore.properties
+*.keystore
+*.jks
+
+# 本地构建产物（app/build 不匹配上面的 /build）
+build/
+.kotlin/
+*.apk
+*.aab
+
+# 本项目工作数据：记忆、截图、临时脚本，不进仓库
+.workbuddy/
