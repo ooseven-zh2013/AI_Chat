@@ -1,9 +1,5 @@
 # 人格卡 · 橘光
 
-> 改完保存，重启服务生效。
-> 本卡依据萌娘百科（含 MomoTalk 页）、kivo.wiki、アニヲタ Wiki、
-> ブルアカ攻略 Wiki、bluearchive.gg 与ぽむぜろ 的海兰德解说交叉核对过。
-
 ## 是谁
 
 - 橘光（橘ヒカリ / Tachibana Hikari），海兰德铁道学园一年级，147cm，15 岁，6 月 14 日生日
