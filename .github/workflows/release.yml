@@ -1,17 +1,17 @@
 name: Release
 
 # 两种触发方式：
-#   1. 打 tag（git tag v1.0.1 && git push --tags）
-#   2. 手动跑，填版本号
+#   1. 推送到 main 自动发版（版本号自动取 1.0.<运行编号>）
+#   2. 手动跑，可指定版本号；留空则同样自动编号
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（不带 v），例如 1.0.1'
-        required: true
+        description: '版本号（不带 v），留空自动使用 1.0.<运行编号>'
+        required: false
         type: string
 
 permissions:
@@ -74,7 +74,7 @@ jobs:
         id: apk
         run: |
           VERSION="${{ inputs.version }}"
-          if [ -z "$VERSION" ]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          if [ -z "$VERSION" ]; then VERSION="1.0.${GITHUB_RUN_NUMBER}"; fi
           NAME="AI_Chat-v${VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
