@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = "") {
   val context = LocalContext.current
+  val resources = LocalResources.current
   val store = remember { SettingsStore(context) }
   val scope = rememberCoroutineScope()
 
@@ -157,7 +159,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             scope.launch {
               busy = true
               ok = null
-              status = context.getString(R.string.settings_models_loading)
+              status = resources.getString(R.string.settings_models_loading)
 
               try {
                 val api = draftClient(requireModel = false).getOrThrow()
@@ -165,9 +167,9 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
 
                 models = list
                 status = if (list.isEmpty()) {
-                  context.getString(R.string.settings_models_empty)
+                  resources.getString(R.string.settings_models_empty)
                 } else {
-                  context.getString(R.string.settings_models_loaded, list.size)
+                  resources.getString(R.string.settings_models_loaded, list.size)
                 }
                 ok = list.isNotEmpty()
 
@@ -193,13 +195,13 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             scope.launch {
               busy = true
               ok = null
-              status = context.getString(R.string.settings_test_chat_loading)
+              status = resources.getString(R.string.settings_test_chat_loading)
 
               try {
                 val api = draftClient(requireModel = true).getOrThrow()
                 val reply = api.chat(listOf(ChatMessage.user("hi")), maxTokens = 16)
 
-                status = context.getString(R.string.settings_test_chat_ok, reply.trim())
+                status = resources.getString(R.string.settings_test_chat_ok, reply.trim())
                 ok = true
               } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -231,7 +233,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         Button(
           onClick = {
             persist()
-            status = context.getString(R.string.settings_saved)
+            status = resources.getString(R.string.settings_saved)
             ok = true
           },
         ) { Text(stringResource(R.string.action_save)) }
@@ -246,7 +248,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             voiceApiKey = store.voiceApiKey
             voiceAutoPlay = store.voiceAutoPlay
 
-            status = context.getString(R.string.settings_reset_done)
+            status = resources.getString(R.string.settings_reset_done)
             ok = true
           },
         ) { Text(stringResource(R.string.action_reset)) }
@@ -289,25 +291,25 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           scope.launch {
             busy = true
             ok = null
-            status = context.getString(R.string.settings_voice_testing)
+            status = resources.getString(R.string.settings_voice_testing)
 
             try {
               val key = voiceApiKey.trim()
 
-              if (key.isEmpty()) throw VoiceException(context.getString(R.string.voice_key_missing))
+              if (key.isEmpty()) throw VoiceException(resources.getString(R.string.voice_key_missing))
 
               val files = VoiceCatalog.synthesizeAll(
                 context,
                 key,
                 role,
                 roleTitle,
-                context.getString(R.string.voice_test_sentence),
+                resources.getString(R.string.voice_test_sentence),
               )
 
               player.stop()
               player.play(files)
 
-              status = context.getString(
+              status = resources.getString(
                 R.string.settings_voice_test_ok,
                 VoiceCatalog.resolveVoice(role, roleTitle),
               )
