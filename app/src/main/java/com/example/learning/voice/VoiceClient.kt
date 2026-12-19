@@ -304,10 +304,11 @@ object VoiceCatalog {
 
     val selection = resolve(role, title, cleaned)
     val client = VoiceClient(apiKey)
-    val dir = File(context.cacheDir, "tts").apply { mkdirs() }
+    // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
+    val dir = File(context.filesDir, "tts").apply { mkdirs() }
     val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
 
-    return chunks.map { chunk ->
+    val files = chunks.map { chunk ->
       val key = selection.voice + "|" + selection.language + "|" + selection.translate + "|" + chunk
       val name = safeVoice + "_" + Integer.toHexString(key.hashCode()) + "_" + chunk.length + ".mp3"
       val file = File(dir, name)
@@ -329,6 +330,27 @@ object VoiceCatalog {
 
         file
       }
+    }
+
+    pruneCache(dir, files.map { it.name }.toSet())
+    return files
+  }
+
+  /** 持久缓存上限，超出就按最久未使用删掉旧的 mp3（正在用的本次文件不删） */
+  private const val MAX_CACHE_BYTES = 60L * 1024 * 1024
+
+  private fun pruneCache(dir: File, keep: Set<String>) {
+    val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".mp3") }
+      ?.sortedBy { it.lastModified() }
+      ?: return
+
+    var total = files.sumOf { it.length() }
+
+    for (file in files) {
+      if (total <= MAX_CACHE_BYTES) break
+      if (file.name in keep) continue
+      val size = file.length()
+      if (file.delete()) total -= size
     }
   }
 
