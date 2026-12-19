@@ -13,10 +13,12 @@ class PersonaException(message: String) : Exception(message)
  *
  * 卡片是 Markdown，放在 assets/personality/<角色名>.md，
  * 第一行格式固定为「# 人格卡 · 天童凯伊」，中文名从这一行取。
+ * 所有角色通用的约定放在 assets/common/rules.md，发给模型时拼在角色卡后面。
  */
 class PersonaRepository(private val context: Context) {
 
   private val dir = "personality"
+  private val commonRulesPath = "common/rules.md"
 
   /** assets 目录下的角色名（文件名去掉 .md），已排序 */
   fun listRoles(): List<String> =
@@ -31,9 +33,18 @@ class PersonaRepository(private val context: Context) {
     throw PersonaException(context.getString(R.string.persona_not_found, "$dir/$role$SUFFIX"))
   }
 
-  /** 对话历史的起点：只有一条 system。对应 Python 版的 build_origin */
-  fun buildOrigin(role: String): List<ChatMessage> =
-    listOf(ChatMessage.system(loadCard(role)))
+  /** 公共约定；读不到直接报错，免得角色提示词悄悄少一半 */
+  fun loadCommonRules(): String = try {
+    context.assets.open(commonRulesPath).bufferedReader().use { it.readText() }
+  } catch (error: IOException) {
+    throw PersonaException(context.getString(R.string.persona_not_found, commonRulesPath))
+  }
+
+  /** 对话历史的起点：只有一条 system = 角色专属提示词 + 公共约定。对应 Python 版的 build_origin */
+  fun buildOrigin(role: String): List<ChatMessage> {
+    val prompt = loadCard(role).trimEnd() + "\n\n" + loadCommonRules().trimStart()
+    return listOf(ChatMessage.system(prompt))
+  }
 
   /** 第一行「# 人格卡 · 天童凯伊」里的中文名，取不到返回 null */
   fun cardTitle(role: String): String? = try {
