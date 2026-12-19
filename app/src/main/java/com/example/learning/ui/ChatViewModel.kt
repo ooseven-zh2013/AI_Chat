@@ -20,6 +20,9 @@ import com.example.learning.data.PersonaRepository
 import com.example.learning.data.SessionRepository
 import com.example.learning.data.SettingsStore
 import com.example.learning.tools.ToolRegistry
+import com.example.learning.voice.VoiceCatalog
+import com.example.learning.voice.VoiceException
+import com.example.learning.voice.VoicePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -40,6 +43,8 @@ data class ChatUiState(
   val error: String? = null,
   val pendingText: String? = null,
   val notice: String? = null,
+  /** 正在朗读的可见消息下标（不含 system），null 表示没在播 */
+  val speakingIndex: Int? = null,
 )
 
 /**
@@ -54,6 +59,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
   private val store = ChatStore(application)
   private val state = AppState(application)
   private val settings = SettingsStore(application)
+  private val voicePlayer = VoicePlayer()
+  private var voiceJob: Job? = null
 
   private var configResult: Result<AiConfig> = settings.toConfig()
   private var client: OpenAiClient? = configResult.getOrNull()?.let(::OpenAiClient)
@@ -76,6 +83,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
    * 之前因为配置不全没起来的话，这里补一次初始化。
    */
   fun reloadConfig() {
+    stopSpeaking()
+
     // 先把旧客户端上的流掐掉，再换新的
     streamJob?.cancel()
     client?.cancelStream()
@@ -145,6 +154,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       busy = false,
       error = null,
       pendingText = null,
+      speakingIndex = null,
       notice = when {
         opened.reset -> "人格卡已变更，旧记录不再载入（已备份）"
         else -> notice
@@ -162,6 +172,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     if (userText.isEmpty()) return
 
     val current = session ?: return
+
+    stopSpeaking()
 
     val sent = current.copy(messages = current.messages + ChatMessage.user(userText))
 
@@ -240,6 +252,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    stopSpeaking()
+
     val cleared = store.clear(current.origin, current.role)
 
     session = current.copy(messages = cleared)
@@ -257,6 +271,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
   fun switchRole(role: String) {
     if (role == ui.role) return
 
+    stopSpeaking()
     streamJob?.cancel()
     client?.cancelStream()
     cancelRequested = false
@@ -266,6 +281,76 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
   fun consumeNotice() {
     if (ui.notice != null) ui = ui.copy(notice = null)
+  }
+
+  // ==================== 语音朗读 ====================
+
+  /** 点某条 assistant 消息的「朗读」；再点一次停止 */
+  fun toggleSpeak(index: Int) {
+    if (ui.busy) return
+
+    if (ui.speakingIndex == index) {
+      stopSpeaking()
+      return
+    }
+
+    val message = ui.messages.getOrNull(index) ?: return
+
+    if (message.role != ChatMessage.ASSISTANT) return
+
+    startSpeaking(index, message.content)
+  }
+
+  fun stopSpeaking() {
+    voiceJob?.cancel()
+    voiceJob = null
+    voicePlayer.stop()
+
+    if (ui.speakingIndex != null) ui = ui.copy(speakingIndex = null)
+  }
+
+  private fun startSpeaking(index: Int, text: String) {
+    val apiKey = settings.voiceApiKey.trim()
+
+    if (apiKey.isEmpty()) {
+      ui = ui.copy(error = "还没填语音 API Key，去「设置」里补上")
+      return
+    }
+
+    val voice = VoiceCatalog.resolveVoice(ui.role, settings.voiceId)
+
+    if (voice.isEmpty()) {
+      ui = ui.copy(error = "当前角色还没配语音音色，去「设置」里选一个")
+      return
+    }
+
+    voiceJob?.cancel()
+    voicePlayer.stop()
+    voiceJob = null
+
+    ui = ui.copy(speakingIndex = index, error = null)
+
+    voiceJob = viewModelScope.launch {
+      try {
+        val files = VoiceCatalog.synthesizeAll(getApplication(), apiKey, voice, text)
+
+        if (ui.speakingIndex != index) return@launch
+
+        voicePlayer.play(files)
+
+        if (ui.speakingIndex == index) ui = ui.copy(speakingIndex = null)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        if (ui.speakingIndex == index) {
+          val message = when (error) {
+            is VoiceException -> error.message.orEmpty()
+            else -> ErrorTranslator.describe(error)
+          }
+          ui = ui.copy(speakingIndex = null, error = "语音朗读失败：$message")
+        }
+      }
+    }
   }
 
   // ==================== 一轮对话 ====================
@@ -356,11 +441,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         store.save(withReply, role)
         session = sent.copy(messages = withReply)
 
+        val visible = withReply.filter { it.role != ChatMessage.SYSTEM }
+
         ui = ui.copy(
-          messages = withReply.filter { it.role != ChatMessage.SYSTEM },
+          messages = visible,
           streaming = "",
           busy = false,
         )
+
+        // 设置里开了自动朗读，就把刚收到的回复读出来
+        val autoVoice = VoiceCatalog.resolveVoice(role, settings.voiceId)
+
+        if (settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank() && autoVoice.isNotEmpty()) {
+          val lastIndex = visible.lastIndex
+          if (lastIndex >= 0 && visible[lastIndex].role == ChatMessage.ASSISTANT) {
+            startSpeaking(lastIndex, visible[lastIndex].content)
+          }
+        }
       } catch (cancelled: CancellationException) {
         rollback(sent, userText, notice = "已停止，可以点重发")
         throw cancelled
@@ -405,6 +502,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
   override fun onCleared() {
     super.onCleared()
+    voiceJob?.cancel()
+    voicePlayer.stop()
     client?.cancelStream()
   }
 

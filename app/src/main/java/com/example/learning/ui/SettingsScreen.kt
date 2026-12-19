@@ -20,10 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +40,11 @@ import com.example.learning.ai.ChatMessage
 import com.example.learning.ai.ErrorTranslator
 import com.example.learning.ai.OpenAiClient
 import com.example.learning.data.SettingsStore
+import com.example.learning.voice.VoiceCatalog
+import com.example.learning.voice.VoiceClient
+import com.example.learning.voice.VoiceException
+import com.example.learning.voice.VoiceInfo
+import com.example.learning.voice.VoicePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -62,8 +69,21 @@ fun SettingsScreen(onBack: () -> Unit) {
   var ok by remember { mutableStateOf<Boolean?>(null) }
   var busy by remember { mutableStateOf(false) }
 
+  var voiceApiKey by remember { mutableStateOf(store.voiceApiKey) }
+  var voiceId by remember { mutableStateOf(store.voiceId) }
+  var voiceAutoPlay by remember { mutableStateOf(store.voiceAutoPlay) }
+  var voices by remember { mutableStateOf<List<VoiceInfo>>(emptyList()) }
+  var showVoices by remember { mutableStateOf(false) }
+
+  val player = remember { VoicePlayer() }
+
+  DisposableEffect(Unit) {
+    onDispose { player.stop() }
+  }
+
   fun persist() {
     store.save(baseUrl, apiKey, model)
+    store.saveVoice(voiceApiKey, voiceId, voiceAutoPlay)
   }
 
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
@@ -222,12 +242,118 @@ fun SettingsScreen(onBack: () -> Unit) {
             baseUrl = store.baseUrl
             apiKey = store.apiKey
             model = store.model
+            voiceApiKey = store.voiceApiKey
+            voiceId = store.voiceId
+            voiceAutoPlay = store.voiceAutoPlay
 
-            status = "已恢复 ai.properties 的默认值"
+            status = "已恢复默认值（语音设置也清空了）"
             ok = true
           },
         ) { Text("恢复默认") }
       }
+
+      Text(
+        text = "语音朗读 · 蔚蓝陪伴 TTS\n填平台 API Key 后可在每条回复下点「朗读」。",
+        modifier = Modifier.padding(top = 12.dp),
+        style = MaterialTheme.typography.titleSmall,
+      )
+
+      OutlinedTextField(
+        value = voiceApiKey,
+        onValueChange = { voiceApiKey = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("语音 API Key（sk-wlpb-…）") },
+        singleLine = true,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = voiceId,
+          onValueChange = { voiceId = it },
+          modifier = Modifier.weight(1f),
+          label = { Text("音色 ID") },
+          placeholder = { Text("留空按角色自动选") },
+          singleLine = true,
+        )
+
+        OutlinedButton(
+          onClick = {
+            scope.launch {
+              busy = true
+              ok = null
+              status = "拉取音色列表…"
+
+              try {
+                val list = VoiceClient(voiceApiKey.trim()).listVoices()
+
+                voices = list
+                status = if (list.isEmpty()) "没返回音色" else "拿到 ${list.size} 个音色"
+                ok = list.isNotEmpty()
+
+                if (list.isNotEmpty()) showVoices = true
+              } catch (cancelled: CancellationException) {
+                throw cancelled
+              } catch (error: Exception) {
+                status = VoiceCatalog.describe(error)
+                ok = false
+              } finally {
+                busy = false
+              }
+            }
+          },
+          enabled = !busy,
+          modifier = Modifier.padding(top = 8.dp),
+        ) { Text("音色列表") }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Switch(
+          checked = voiceAutoPlay,
+          onCheckedChange = { voiceAutoPlay = it },
+        )
+        Text(text = "每次回复自动朗读", style = MaterialTheme.typography.bodyMedium)
+      }
+
+      OutlinedButton(
+        onClick = {
+          scope.launch {
+            busy = true
+            ok = null
+            status = "合成测试语音…"
+
+            try {
+              val key = voiceApiKey.trim()
+              val voice = voiceId.trim()
+
+              if (key.isEmpty()) throw VoiceException("还没填语音 API Key")
+              if (voice.isEmpty()) throw VoiceException("还没填音色 ID，先点「音色列表」选一个")
+
+              val files = VoiceCatalog.synthesizeAll(context, key, voice, "老师，今天也要一起加油哦！")
+
+              player.stop()
+              player.play(files)
+
+              status = "语音合成正常"
+              ok = true
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (error: Exception) {
+              status = VoiceCatalog.describe(error)
+              ok = false
+            } finally {
+              busy = false
+            }
+          }
+        },
+        enabled = !busy,
+      ) { Text("测试语音") }
     }
   }
 
@@ -256,6 +382,37 @@ fun SettingsScreen(onBack: () -> Unit) {
       },
       confirmButton = {
         TextButton(onClick = { showModels = false }) { Text("关闭") }
+      },
+    )
+  }
+
+  if (showVoices) {
+    AlertDialog(
+      onDismissRequest = { showVoices = false },
+      title = { Text("选择音色（${voices.size}）") },
+      text = {
+        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+          items(voices, key = { it.id }) { info ->
+            val label = "${info.name}（${info.id}）"
+
+            TextButton(
+              onClick = {
+                voiceId = info.id
+                showVoices = false
+              },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = if (info.id == voiceId) "● $label" else label,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Start,
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showVoices = false }) { Text("关闭") }
       },
     )
   }

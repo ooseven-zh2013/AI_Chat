@@ -148,11 +148,17 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           MessageBubble(
             text = message.content,
             isUser = isUser,
+            speaking = ui.speakingIndex == index,
             onEdit = if (isUser && !ui.busy) {
               {
                 editingIndex = index
                 draft = message.content
               }
+            } else {
+              null
+            },
+            onSpeak = if (!isUser && message.role == ChatMessage.ASSISTANT && !ui.busy) {
+              { viewModel.toggleSpeak(index) }
             } else {
               null
             },
@@ -340,7 +346,9 @@ private fun MessageBubble(
   text: String,
   isUser: Boolean,
   streaming: Boolean = false,
+  speaking: Boolean = false,
   onEdit: (() -> Unit)? = null,
+  onSpeak: (() -> Unit)? = null,
 ) {
   // 按换行拆成多个气泡。纯展示：存档和请求里仍然是这一整条，模型看不到拆分
   val segments = remember(text) { text.toBubbles() }
@@ -378,6 +386,17 @@ private fun MessageBubble(
         text = "修改",
         modifier = Modifier
           .clickable(onClick = onEdit)
+          .padding(horizontal = 8.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+      )
+    }
+
+    if (onSpeak != null) {
+      Text(
+        text = if (speaking) "停止朗读" else "朗读",
+        modifier = Modifier
+          .clickable(onClick = onSpeak)
           .padding(horizontal = 8.dp, vertical = 6.dp),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.primary,
