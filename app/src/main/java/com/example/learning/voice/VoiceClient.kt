@@ -131,6 +131,8 @@ class VoiceClient(private val apiKey: String, private val context: Context) {
 /** 一次朗读的合成计划：按句切好，并映射到本地缓存文件 */
 class SpeechPlan internal constructor(
   val sentences: List<String>,
+  /** 每个朗读单位属于界面上的第几个气泡（按 \n 拆出来的行号，从 0 开始） */
+  val bubbleIndices: List<Int>,
   val files: List<File>,
   val voice: String,
   val language: String,
@@ -298,34 +300,27 @@ object VoiceCatalog {
     return chunks
   }
 
+  /** 按 \n 拆成气泡行：和界面上拆气泡的规则一致（空行丢掉） */
+  private fun splitSpeechLines(raw: String): List<String> =
+    raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
   /**
-   * 按句切开，用于逐句合成、逐句播放。
-   * 单句超过接口上限时再硬切，保证每次请求都不超长。
+   * 按换行切分朗读单位：一行（一个气泡）算一句，同一行里的句号不再拆开。
+   * 单行超过接口上限时再硬切，保证每次请求都不超长。
    */
   fun splitSentences(raw: String, maxChars: Int = VoiceClient.MAX_CHUNK_CHARS): List<String> {
-    val text = raw.trim()
-
-    if (text.isEmpty()) return emptyList()
-
-    val sentences = Regex("[^。！？!?…\\n]+[。！？!?…\\n]*")
-      .findAll(text)
-      .map { it.value.trim() }
-      .filter { it.isNotEmpty() }
-      .toList()
-      .ifEmpty { listOf(text) }
-
     val result = mutableListOf<String>()
 
-    for (sentence in sentences) {
-      if (sentence.length <= maxChars) {
-        result.add(sentence)
+    for (line in splitSpeechLines(raw)) {
+      if (line.length <= maxChars) {
+        result.add(line)
         continue
       }
 
       var start = 0
-      while (start < sentence.length) {
-        val end = minOf(start + maxChars, sentence.length)
-        val part = sentence.substring(start, end).trim()
+      while (start < line.length) {
+        val end = minOf(start + maxChars, line.length)
+        val part = line.substring(start, end).trim()
         if (part.isNotEmpty()) result.add(part)
         start = end
       }
@@ -334,7 +329,7 @@ object VoiceCatalog {
     return result
   }
 
-  /** 生成朗读计划：切句、选音色、算出每句对应的缓存文件（不发起网络请求） */
+  /** 生成朗读计划：按 \n 行切分、选音色、算出每句对应的缓存文件（不发起网络请求） */
   fun prepareSpeech(
     context: android.content.Context,
     role: String,
@@ -342,9 +337,25 @@ object VoiceCatalog {
     text: String,
   ): SpeechPlan {
     val cleaned = clean(text)
-    val sentences = splitSentences(cleaned)
+    val lines = splitSpeechLines(cleaned)
 
-    if (sentences.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
+    if (lines.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
+
+    val sentences = mutableListOf<String>()
+    val bubbleIndices = mutableListOf<Int>()
+
+    lines.forEachIndexed { bubbleIndex, line ->
+      var start = 0
+      while (start < line.length) {
+        val end = minOf(start + VoiceClient.MAX_CHUNK_CHARS, line.length)
+        val part = line.substring(start, end).trim()
+        if (part.isNotEmpty()) {
+          sentences.add(part)
+          bubbleIndices.add(bubbleIndex)
+        }
+        start = end
+      }
+    }
 
     val selection = resolve(role, title, cleaned)
     // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
@@ -357,7 +368,7 @@ object VoiceCatalog {
       File(dir, name)
     }
 
-    return SpeechPlan(sentences, files, selection.voice, selection.language, selection.translate, dir)
+    return SpeechPlan(sentences, bubbleIndices, files, selection.voice, selection.language, selection.translate, dir)
   }
 
   /** 取第 [index] 句的音频文件：本地命中缓存直接用，否则请求接口并落盘 */

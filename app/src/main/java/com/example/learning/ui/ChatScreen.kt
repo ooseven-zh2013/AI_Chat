@@ -64,7 +64,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
   val listState = rememberLazyListState()
 
   // 新消息或流式增量进来就贴底
-  LaunchedEffect(ui.messages.size, ui.streaming.length, ui.awaitingVoice) {
+  LaunchedEffect(ui.messages.size, ui.streaming.length, ui.awaitingVoice, ui.speakingReveal) {
     val count = listState.layoutInfo.totalItemsCount
 
     if (count > 0) listState.scrollToItem(count - 1)
@@ -154,6 +154,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
             isUser = isUser,
             speaking = ui.speakingIndex == index,
             speakingLoading = ui.speakingLoading,
+            revealLines = if (index == ui.speakingIndex) ui.speakingReveal else null,
             onEdit = if (isUser && !ui.busy) {
               {
                 editingIndex = index
@@ -379,11 +380,18 @@ private fun MessageBubble(
   streaming: Boolean = false,
   speaking: Boolean = false,
   speakingLoading: Boolean = false,
+  revealLines: Int? = null,
   onEdit: (() -> Unit)? = null,
   onSpeak: (() -> Unit)? = null,
 ) {
   // 按换行拆成多个气泡。纯展示：存档和请求里仍然是这一整条，模型看不到拆分
-  val segments = remember(text) { text.toBubbles() }
+  val allSegments = remember(text) { text.toBubbles() }
+  // 自动朗读时按气泡逐行露出；没开始朗读或朗读结束后恢复整条显示
+  val segments = if (revealLines != null && revealLines < allSegments.size) {
+    allSegments.take(revealLines.coerceAtLeast(1))
+  } else {
+    allSegments
+  }
 
   Column(
     modifier = Modifier.fillMaxWidth(),

@@ -60,10 +60,15 @@ class VoiceCatalogTest {
   }
 
   @Test
-  fun splitSentences_splitsOneSentenceAtATime() {
+  fun splitSentences_splitsByNewlineLines() {
     assertEquals(
-      listOf("第一句。", "第二句！", "第三句？"),
-      VoiceCatalog.splitSentences("第一句。第二句！第三句？"),
+      listOf("第一行。", "第二行！"),
+      VoiceCatalog.splitSentences("第一行。\n第二行！"),
+    )
+    // 同一行里的标点不拆
+    assertEquals(
+      listOf("第一句。第二句！"),
+      VoiceCatalog.splitSentences("第一句。第二句！"),
     )
     assertEquals(emptyList<String>(), VoiceCatalog.splitSentences("   "))
 

@@ -50,7 +50,9 @@ data class ChatUiState(
   val speakingIndex: Int? = null,
   /** 正在等语音接口返回结果（还没开始放声） */
   val speakingLoading: Boolean = false,
-  /** 自动朗读时等待语音结果的占位状态：回复先不上屏，用转圈占位 */
+  /** 自动朗读逐句显示时，正在朗读的消息只露出前几个气泡；null 表示全部显示 */
+  val speakingReveal: Int? = null,
+  /** 自动朗读时等待语音结果的占位状态：下一条还没上屏，用转圈占位 */
   val awaitingVoice: Boolean = false,
 )
 
@@ -168,6 +170,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       pendingText = null,
       speakingIndex = null,
       speakingLoading = false,
+      speakingReveal = null,
       awaitingVoice = false,
       notice = when {
         opened.reset -> str(R.string.notice_persona_changed)
@@ -320,8 +323,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     voiceJob = null
     voicePlayer.stop()
 
-    if (ui.speakingIndex != null || ui.speakingLoading) {
-      ui = ui.copy(speakingIndex = null, speakingLoading = false)
+    if (ui.speakingIndex != null || ui.speakingLoading || ui.speakingReveal != null || ui.awaitingVoice) {
+      ui = ui.copy(
+        speakingIndex = null,
+        speakingLoading = false,
+        speakingReveal = null,
+        awaitingVoice = false,
+      )
     }
   }
 
@@ -335,7 +343,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val firstFile: java.io.File,
   )
 
-  private fun startSpeaking(index: Int, text: String, prepared: PreparedSpeech? = null) {
+  private fun startSpeaking(
+    index: Int,
+    text: String,
+    prepared: PreparedSpeech? = null,
+    progressive: Boolean = false,
+  ) {
     val apiKey = settings.voiceApiKey.trim()
 
     if (apiKey.isEmpty()) {
@@ -355,6 +368,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ui = ui.copy(
       speakingIndex = index,
       speakingLoading = prepared == null,
+      speakingReveal = if (progressive) 1 else null,
       awaitingVoice = false,
       error = null,
     )
@@ -370,27 +384,47 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         if (ui.speakingIndex != index) return@launch
 
-        // 一句一句来：放完当前这句，再去请求下一句的语音
+        // 一句（气泡行）一句来：放完当前这句，再去请求下一句的语音
         for (i in ready.plan.sentences.indices) {
           if (ui.speakingIndex != index) return@launch
+
+          val bubbleIndex = ready.plan.bubbleIndices[i]
 
           val file = if (i == 0) {
             ready.firstFile
           } else {
-            ui = ui.copy(speakingLoading = true)
+            // 自动朗读时：下一句还没拿到语音结果前，先在气泡流里转圈占位
+            ui = ui.copy(
+              speakingLoading = true,
+              awaitingVoice = progressive,
+            )
             val fetched = VoiceCatalog.ensureSentence(app, ready.client, ready.plan, i)
             if (ui.speakingIndex != index) return@launch
             fetched
           }
 
-          ui = ui.copy(speakingLoading = false)
+          ui = if (progressive) {
+            ui.copy(
+              speakingLoading = false,
+              awaitingVoice = false,
+              speakingReveal = bubbleIndex + 1,
+            )
+          } else {
+            ui.copy(speakingLoading = false)
+          }
+
           voicePlayer.play(listOf(file))
         }
 
         VoiceCatalog.prune(ready.plan)
 
         if (ui.speakingIndex == index) {
-          ui = ui.copy(speakingIndex = null, speakingLoading = false)
+          ui = ui.copy(
+            speakingIndex = null,
+            speakingLoading = false,
+            speakingReveal = null,
+            awaitingVoice = false,
+          )
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -403,6 +437,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           ui = ui.copy(
             speakingIndex = null,
             speakingLoading = false,
+            speakingReveal = null,
             awaitingVoice = false,
             error = str(R.string.voice_speak_failed, message),
           )
@@ -538,8 +573,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           )
 
           if (prepared != null) {
-            // 第一句已经就绪，直接开始逐句朗读
-            startSpeaking(lastIndex, reply, prepared)
+            // 第一句已经就绪，从第一行开始逐句显示、逐句朗读
+            startSpeaking(lastIndex, reply, prepared, progressive = true)
           } else if (prepareError != null) {
             ui = ui.copy(error = str(R.string.voice_speak_failed, prepareError))
           }
@@ -568,6 +603,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             awaitingVoice = false,
             speakingIndex = null,
             speakingLoading = false,
+            speakingReveal = null,
           )
         } else {
           rollback(sent, userText, notice = str(R.string.notice_stopped))
