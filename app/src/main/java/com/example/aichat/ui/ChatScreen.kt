@@ -1,5 +1,11 @@
 package com.example.aichat.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -357,6 +365,8 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
 
 @Composable
 private fun VoicePendingBubble() {
+  val transition = rememberInfiniteTransition(label = "typing-dots")
+
   Box(
     modifier = Modifier.fillMaxWidth(),
     contentAlignment = Alignment.CenterStart,
@@ -365,10 +375,30 @@ private fun VoicePendingBubble() {
       color = MaterialTheme.colorScheme.surfaceVariant,
       shape = RoundedCornerShape(16.dp),
     ) {
-      CircularProgressIndicator(
-        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp).size(18.dp),
-        strokeWidth = 2.dp,
-      )
+      Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        repeat(3) { index ->
+          val alpha by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+              animation = tween(durationMillis = 420, delayMillis = index * 140),
+              repeatMode = RepeatMode.Reverse,
+            ),
+            label = "typing-dot-$index",
+          )
+
+          Box(
+            modifier = Modifier
+              .size(7.dp)
+              .alpha(alpha)
+              .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+          )
+        }
+      }
     }
   }
 }

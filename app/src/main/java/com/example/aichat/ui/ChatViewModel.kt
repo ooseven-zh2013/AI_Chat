@@ -198,10 +198,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     store.save(sent.messages, current.role)
     session = sent
 
+    val autoVoice = settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank()
+
     ui = ui.copy(
       messages = sent.messages.filter { it.role != ChatMessage.SYSTEM },
       streaming = "",
       busy = true,
+      awaitingVoice = autoVoice,
+      speakingReveal = null,
       error = null,
       pendingText = null,
       notice = null,
@@ -397,11 +401,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           val file = if (i == 0) {
             ready.firstFile
           } else {
-            // 自动朗读时：下一句还没拿到语音结果前，先在气泡流里转圈占位
-            ui = ui.copy(
-              speakingLoading = true,
-              awaitingVoice = progressive,
-            )
+            // 自动朗读时：下一句还没拿到语音结果前只在气泡流里占位，朗读按钮不转圈
+            ui = if (progressive) {
+              ui.copy(awaitingVoice = true)
+            } else {
+              ui.copy(speakingLoading = true)
+            }
             val fetched = VoiceCatalog.ensureSentence(app, ready.client, ready.plan, i)
             if (ui.speakingIndex != index) return@launch
             fetched
@@ -455,6 +460,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
   private fun runStream(sent: OpenedSession, userText: String) {
     val api = client ?: return
     val role = sent.role
+    // 开了自动朗读就不实时显示半截回复，免得整段先冒出来、等语音时又消失
+    val autoVoice = settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank()
 
     // 发给模型的是裁剪后的副本，存档不动
     // 再补一条「当前时间」的 system 上下文，只影响这次请求
@@ -487,7 +494,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             when (event) {
               is ChatStreamEvent.Text -> {
                 text.append(event.value)
-                ui = ui.copy(streaming = text.toString())
+                if (!autoVoice) ui = ui.copy(streaming = text.toString())
               }
 
               is ChatStreamEvent.Finished -> toolCalls = event.toolCalls
@@ -539,7 +546,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val withReply = sent.messages + ChatMessage.assistant(reply)
         val visible = withReply.filter { it.role != ChatMessage.SYSTEM }
         val lastIndex = visible.lastIndex
-        val autoSpeak = settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank() &&
+        val autoSpeak = autoVoice &&
           lastIndex >= 0 && visible[lastIndex].role == ChatMessage.ASSISTANT &&
           reply.any { it.isLetterOrDigit() }
 
@@ -591,6 +598,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             messages = visible,
             streaming = "",
             busy = false,
+            awaitingVoice = false,
           )
         }
       } catch (cancelled: CancellationException) {
@@ -644,6 +652,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       messages = withoutUser.filter { it.role != ChatMessage.SYSTEM },
       streaming = "",
       busy = false,
+      awaitingVoice = false,
+      speakingReveal = null,
       error = error,
       pendingText = userText,
       notice = notice,
