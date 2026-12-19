@@ -21,7 +21,9 @@ import com.example.learning.data.PersonaRepository
 import com.example.learning.data.SessionRepository
 import com.example.learning.data.SettingsStore
 import com.example.learning.tools.ToolRegistry
+import com.example.learning.voice.SpeechPlan
 import com.example.learning.voice.VoiceCatalog
+import com.example.learning.voice.VoiceClient
 import com.example.learning.voice.VoiceException
 import com.example.learning.voice.VoicePlayer
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,10 @@ data class ChatUiState(
   val notice: String? = null,
   /** 正在朗读的可见消息下标（不含 system），null 表示没在播 */
   val speakingIndex: Int? = null,
+  /** 正在等语音接口返回结果（还没开始放声） */
+  val speakingLoading: Boolean = false,
+  /** 自动朗读时等待语音结果的占位状态：回复先不上屏，用转圈占位 */
+  val awaitingVoice: Boolean = false,
 )
 
 /**
@@ -161,6 +167,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       error = null,
       pendingText = null,
       speakingIndex = null,
+      speakingLoading = false,
+      awaitingVoice = false,
       notice = when {
         opened.reset -> str(R.string.notice_persona_changed)
         else -> notice
@@ -312,10 +320,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     voiceJob = null
     voicePlayer.stop()
 
-    if (ui.speakingIndex != null) ui = ui.copy(speakingIndex = null)
+    if (ui.speakingIndex != null || ui.speakingLoading) {
+      ui = ui.copy(speakingIndex = null, speakingLoading = false)
+    }
   }
 
-  private fun startSpeaking(index: Int, text: String) {
+  /**
+   * 自动朗读时已经提前合成好的第一句（以及后续要用的计划与客户端），
+   * 传进来就能直接接着放，不用再等一次接口。
+   */
+  private class PreparedSpeech(
+    val plan: SpeechPlan,
+    val client: VoiceClient,
+    val firstFile: java.io.File,
+  )
+
+  private fun startSpeaking(index: Int, text: String, prepared: PreparedSpeech? = null) {
     val apiKey = settings.voiceApiKey.trim()
 
     if (apiKey.isEmpty()) {
@@ -323,6 +343,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    val app = getApplication<Application>()
     val role = ui.role
     val roleTitle = ui.displayName
 
@@ -330,26 +351,61 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     voicePlayer.stop()
     voiceJob = null
 
-    ui = ui.copy(speakingIndex = index, error = null)
+    // 还没拿到第一句语音结果时先转圈，界面不显示「停止朗读」
+    ui = ui.copy(
+      speakingIndex = index,
+      speakingLoading = prepared == null,
+      awaitingVoice = false,
+      error = null,
+    )
 
     voiceJob = viewModelScope.launch {
       try {
-        val files = VoiceCatalog.synthesizeAll(getApplication(), apiKey, role, roleTitle, text)
+        val ready = prepared ?: run {
+          val plan = VoiceCatalog.prepareSpeech(app, role, roleTitle, text)
+          val client = VoiceClient(apiKey, app)
+          val first = VoiceCatalog.ensureSentence(app, client, plan, 0)
+          PreparedSpeech(plan, client, first)
+        }
 
         if (ui.speakingIndex != index) return@launch
 
-        voicePlayer.play(files)
+        // 一句一句来：放完当前这句，再去请求下一句的语音
+        for (i in ready.plan.sentences.indices) {
+          if (ui.speakingIndex != index) return@launch
 
-        if (ui.speakingIndex == index) ui = ui.copy(speakingIndex = null)
+          val file = if (i == 0) {
+            ready.firstFile
+          } else {
+            ui = ui.copy(speakingLoading = true)
+            val fetched = VoiceCatalog.ensureSentence(app, ready.client, ready.plan, i)
+            if (ui.speakingIndex != index) return@launch
+            fetched
+          }
+
+          ui = ui.copy(speakingLoading = false)
+          voicePlayer.play(listOf(file))
+        }
+
+        VoiceCatalog.prune(ready.plan)
+
+        if (ui.speakingIndex == index) {
+          ui = ui.copy(speakingIndex = null, speakingLoading = false)
+        }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
         if (ui.speakingIndex == index) {
           val message = when (error) {
             is VoiceException -> error.message.orEmpty()
-            else -> ErrorTranslator.describe(getApplication(), error)
+            else -> ErrorTranslator.describe(app, error)
           }
-          ui = ui.copy(speakingIndex = null, error = str(R.string.voice_speak_failed, message))
+          ui = ui.copy(
+            speakingIndex = null,
+            speakingLoading = false,
+            awaitingVoice = false,
+            error = str(R.string.voice_speak_failed, message),
+          )
         }
       }
     }
@@ -369,6 +425,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     streamJob = viewModelScope.launch {
       var reply = ""
+      var replyReady = false
       var rounds = 0
 
       try {
@@ -438,28 +495,83 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           return@launch
         }
 
+        replyReady = true
+
         val withReply = sent.messages + ChatMessage.assistant(reply)
-
-        store.save(withReply, role)
-        session = sent.copy(messages = withReply)
-
         val visible = withReply.filter { it.role != ChatMessage.SYSTEM }
+        val lastIndex = visible.lastIndex
+        val autoSpeak = settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank() &&
+          lastIndex >= 0 && visible[lastIndex].role == ChatMessage.ASSISTANT
 
-        ui = ui.copy(
-          messages = visible,
-          streaming = "",
-          busy = false,
-        )
+        if (autoSpeak) {
+          // 开了自动朗读：回复先不上屏，等语音接口把第一句结果送回来再显示
+          ui = ui.copy(streaming = "", awaitingVoice = true)
 
-        // 设置里开了自动朗读，就把刚收到的回复读出来（音色按角色自动识别）
-        if (settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank()) {
-          val lastIndex = visible.lastIndex
-          if (lastIndex >= 0 && visible[lastIndex].role == ChatMessage.ASSISTANT) {
-            startSpeaking(lastIndex, visible[lastIndex].content)
+          val app = getApplication<Application>()
+          var prepared: PreparedSpeech? = null
+          var prepareError: String? = null
+
+          try {
+            val plan = VoiceCatalog.prepareSpeech(app, role, ui.displayName, reply)
+            val voice = VoiceClient(settings.voiceApiKey.trim(), app)
+            val first = VoiceCatalog.ensureSentence(app, voice, plan, 0)
+            prepared = PreparedSpeech(plan, voice, first)
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (error: Exception) {
+            prepareError = when (error) {
+              is VoiceException -> error.message.orEmpty()
+              else -> ErrorTranslator.describe(app, error)
+            }
           }
+
+          if (session !== sent) return@launch
+
+          store.save(withReply, role)
+          session = sent.copy(messages = withReply)
+
+          ui = ui.copy(
+            messages = visible,
+            streaming = "",
+            busy = false,
+            awaitingVoice = false,
+          )
+
+          if (prepared != null) {
+            // 第一句已经就绪，直接开始逐句朗读
+            startSpeaking(lastIndex, reply, prepared)
+          } else if (prepareError != null) {
+            ui = ui.copy(error = str(R.string.voice_speak_failed, prepareError))
+          }
+        } else {
+          store.save(withReply, role)
+          session = sent.copy(messages = withReply)
+
+          ui = ui.copy(
+            messages = visible,
+            streaming = "",
+            busy = false,
+          )
         }
       } catch (cancelled: CancellationException) {
-        rollback(sent, userText, notice = str(R.string.notice_stopped))
+        if (replyReady && session === sent && reply.isNotEmpty()) {
+          // 回复已经拿到，只是等语音时被停止：把回复收下，不再朗读
+          val saved = sent.messages + ChatMessage.assistant(reply)
+          store.save(saved, role)
+          session = sent.copy(messages = saved)
+          cancelRequested = false
+
+          ui = ui.copy(
+            messages = saved.filter { it.role != ChatMessage.SYSTEM },
+            streaming = "",
+            busy = false,
+            awaitingVoice = false,
+            speakingIndex = null,
+            speakingLoading = false,
+          )
+        } else {
+          rollback(sent, userText, notice = str(R.string.notice_stopped))
+        }
         throw cancelled
       } catch (error: Exception) {
         rollback(sent, userText, error = ErrorTranslator.describe(getApplication(), error))

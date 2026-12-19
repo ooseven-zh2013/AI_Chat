@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -63,7 +64,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
   val listState = rememberLazyListState()
 
   // 新消息或流式增量进来就贴底
-  LaunchedEffect(ui.messages.size, ui.streaming.length) {
+  LaunchedEffect(ui.messages.size, ui.streaming.length, ui.awaitingVoice) {
     val count = listState.layoutInfo.totalItemsCount
 
     if (count > 0) listState.scrollToItem(count - 1)
@@ -141,7 +142,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        if (ui.messages.isEmpty() && ui.streaming.isEmpty()) {
+        if (ui.messages.isEmpty() && ui.streaming.isEmpty() && !ui.awaitingVoice) {
           item { EmptyHint(ui.displayName) }
         }
 
@@ -152,6 +153,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
             text = message.content,
             isUser = isUser,
             speaking = ui.speakingIndex == index,
+            speakingLoading = ui.speakingLoading,
             onEdit = if (isUser && !ui.busy) {
               {
                 editingIndex = index
@@ -170,6 +172,10 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
 
         if (ui.streaming.isNotEmpty()) {
           item { MessageBubble(text = ui.streaming, isUser = false, streaming = true) }
+        }
+
+        if (ui.awaitingVoice) {
+          item { VoicePendingBubble() }
         }
       }
 
@@ -349,11 +355,30 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
 }
 
 @Composable
+private fun VoicePendingBubble() {
+  Box(
+    modifier = Modifier.fillMaxWidth(),
+    contentAlignment = Alignment.CenterStart,
+  ) {
+    Surface(
+      color = MaterialTheme.colorScheme.surfaceVariant,
+      shape = RoundedCornerShape(16.dp),
+    ) {
+      CircularProgressIndicator(
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp).size(18.dp),
+        strokeWidth = 2.dp,
+      )
+    }
+  }
+}
+
+@Composable
 private fun MessageBubble(
   text: String,
   isUser: Boolean,
   streaming: Boolean = false,
   speaking: Boolean = false,
+  speakingLoading: Boolean = false,
   onEdit: (() -> Unit)? = null,
   onSpeak: (() -> Unit)? = null,
 ) {
@@ -400,14 +425,28 @@ private fun MessageBubble(
     }
 
     if (onSpeak != null) {
-      Text(
-        text = if (speaking) stringResource(R.string.action_stop_speaking) else stringResource(R.string.action_speak),
-        modifier = Modifier
-          .clickable(onClick = onSpeak)
-          .padding(horizontal = 8.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-      )
+      if (speaking && speakingLoading) {
+        // 还在等语音接口返回，先转圈；点一下仍然可以取消
+        Box(
+          modifier = Modifier
+            .clickable(onClick = onSpeak)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+          )
+        }
+      } else {
+        Text(
+          text = if (speaking) stringResource(R.string.action_stop_speaking) else stringResource(R.string.action_speak),
+          modifier = Modifier
+            .clickable(onClick = onSpeak)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
     }
   }
 }

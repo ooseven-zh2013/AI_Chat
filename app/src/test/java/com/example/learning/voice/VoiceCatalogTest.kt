@@ -60,6 +60,21 @@ class VoiceCatalogTest {
   }
 
   @Test
+  fun splitSentences_splitsOneSentenceAtATime() {
+    assertEquals(
+      listOf("第一句。", "第二句！", "第三句？"),
+      VoiceCatalog.splitSentences("第一句。第二句！第三句？"),
+    )
+    assertEquals(emptyList<String>(), VoiceCatalog.splitSentences("   "))
+
+    val long = "很长的一句话".repeat(20)
+    val parts = VoiceCatalog.splitSentences(long, maxChars = 30)
+    assertTrue(parts.size > 1)
+    assertTrue(parts.all { it.length <= 30 })
+    assertEquals(long, parts.joinToString(""))
+  }
+
+  @Test
   fun splitText_keepsShortTextAndChunksLongText() {
     assertEquals(listOf("你好"), VoiceCatalog.splitText("你好"))
     assertEquals(emptyList<String>(), VoiceCatalog.splitText("   "))

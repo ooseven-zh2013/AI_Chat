@@ -128,6 +128,16 @@ class VoiceClient(private val apiKey: String, private val context: Context) {
   }
 }
 
+/** 一次朗读的合成计划：按句切好，并映射到本地缓存文件 */
+class SpeechPlan internal constructor(
+  val sentences: List<String>,
+  val files: List<File>,
+  val voice: String,
+  val language: String,
+  val translate: Boolean,
+  internal val dir: File,
+)
+
 /** 人格卡角色 → 默认音色（设置里没指定音色时用） */
 object VoiceCatalog {
 
@@ -289,6 +299,94 @@ object VoiceCatalog {
   }
 
   /**
+   * 按句切开，用于逐句合成、逐句播放。
+   * 单句超过接口上限时再硬切，保证每次请求都不超长。
+   */
+  fun splitSentences(raw: String, maxChars: Int = VoiceClient.MAX_CHUNK_CHARS): List<String> {
+    val text = raw.trim()
+
+    if (text.isEmpty()) return emptyList()
+
+    val sentences = Regex("[^。！？!?…\\n]+[。！？!?…\\n]*")
+      .findAll(text)
+      .map { it.value.trim() }
+      .filter { it.isNotEmpty() }
+      .toList()
+      .ifEmpty { listOf(text) }
+
+    val result = mutableListOf<String>()
+
+    for (sentence in sentences) {
+      if (sentence.length <= maxChars) {
+        result.add(sentence)
+        continue
+      }
+
+      var start = 0
+      while (start < sentence.length) {
+        val end = minOf(start + maxChars, sentence.length)
+        val part = sentence.substring(start, end).trim()
+        if (part.isNotEmpty()) result.add(part)
+        start = end
+      }
+    }
+
+    return result
+  }
+
+  /** 生成朗读计划：切句、选音色、算出每句对应的缓存文件（不发起网络请求） */
+  fun prepareSpeech(
+    context: android.content.Context,
+    role: String,
+    title: String,
+    text: String,
+  ): SpeechPlan {
+    val cleaned = clean(text)
+    val sentences = splitSentences(cleaned)
+
+    if (sentences.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
+
+    val selection = resolve(role, title, cleaned)
+    // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
+    val dir = File(context.filesDir, "tts").apply { mkdirs() }
+    val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
+
+    val files = sentences.map { sentence ->
+      val key = selection.voice + "|" + selection.language + "|" + selection.translate + "|" + sentence
+      val name = safeVoice + "_" + Integer.toHexString(key.hashCode()) + "_" + sentence.length + ".mp3"
+      File(dir, name)
+    }
+
+    return SpeechPlan(sentences, files, selection.voice, selection.language, selection.translate, dir)
+  }
+
+  /** 取第 [index] 句的音频文件：本地命中缓存直接用，否则请求接口并落盘 */
+  suspend fun ensureSentence(
+    context: android.content.Context,
+    client: VoiceClient,
+    plan: SpeechPlan,
+    index: Int,
+  ): File {
+    val file = plan.files[index]
+
+    if (file.isFile && file.length() > 0) return file
+
+    val bytes = client.synthesize(plan.sentences[index], plan.voice, plan.language, plan.translate)
+
+    if (bytes.isEmpty()) throw VoiceException(context.getString(R.string.voice_empty_audio))
+
+    val temp = File(plan.dir, file.name + ".tmp")
+    temp.writeBytes(bytes)
+
+    if (!temp.renameTo(file)) {
+      file.delete()
+      temp.renameTo(file)
+    }
+
+    return file
+  }
+
+  /**
    * 把整段文本合成到缓存目录，返回按顺序排列的 mp3 文件。
    * 音色和语言由角色自动识别；命中本地缓存直接复用。
    */
@@ -299,43 +397,20 @@ object VoiceCatalog {
     title: String,
     text: String,
   ): List<File> {
-    val cleaned = clean(text)
-    val chunks = splitText(cleaned)
-
-    if (chunks.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
-
-    val selection = resolve(role, title, cleaned)
+    val plan = prepareSpeech(context, role, title, text)
     val client = VoiceClient(apiKey, context)
-    // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
-    val dir = File(context.filesDir, "tts").apply { mkdirs() }
-    val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
 
-    val files = chunks.map { chunk ->
-      val key = selection.voice + "|" + selection.language + "|" + selection.translate + "|" + chunk
-      val name = safeVoice + "_" + Integer.toHexString(key.hashCode()) + "_" + chunk.length + ".mp3"
-      val file = File(dir, name)
-
-      if (file.isFile && file.length() > 0) {
-        file
-      } else {
-        val bytes = client.synthesize(chunk, selection.voice, selection.language, selection.translate)
-
-        if (bytes.isEmpty()) throw VoiceException(context.getString(R.string.voice_empty_audio))
-
-        val temp = File(dir, file.name + ".tmp")
-        temp.writeBytes(bytes)
-
-        if (!temp.renameTo(file)) {
-          file.delete()
-          temp.renameTo(file)
-        }
-
-        file
-      }
+    for (index in plan.sentences.indices) {
+      ensureSentence(context, client, plan, index)
     }
 
-    pruneCache(dir, files.map { it.name }.toSet())
-    return files
+    prune(plan)
+    return plan.files
+  }
+
+  /** 清理持久缓存，保留这次朗读计划用到的文件 */
+  fun prune(plan: SpeechPlan) {
+    pruneCache(plan.dir, plan.files.map { it.name }.toSet())
   }
 
   /** 持久缓存上限，超出就按最久未使用删掉旧的 mp3（正在用的本次文件不删） */
