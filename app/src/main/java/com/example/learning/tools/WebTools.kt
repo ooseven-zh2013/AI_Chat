@@ -2,12 +2,16 @@ package com.example.learning.tools
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,6 +28,16 @@ object WebTools {
   private const val MAX_SEARCH_RESULTS = 6
   private const val MAX_FETCH_BYTES = 600_000L
   private const val MAX_TEXT_CHARS = 6_000
+  private const val MAX_REDIRECTS = 5
+
+  /** 连接时也走 UrlGuard 校验，防止解析到内网地址（DNS rebinding / 特殊域名） */
+  private val guardedDns = object : Dns {
+    override fun lookup(hostname: String): List<InetAddress> = try {
+      UrlGuard.resolve(hostname)
+    } catch (error: ToolException) {
+      throw UnknownHostException(error.message)
+    }
+  }
 
   private val http = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
@@ -31,9 +45,16 @@ object WebTools {
     .callTimeout(25, TimeUnit.SECONDS)
     .followRedirects(true)
     .followSslRedirects(true)
+    .dns(guardedDns)
     .build()
 
-  private val RESULT_BLOCK = Regex("<li class=\"b_algo\"")
+  /** 抓网页单独用一个不自动跟跳转的客户端：每一跳都要过 UrlGuard，防止 302 到内网 */
+  private val fetchHttp = http.newBuilder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .build()
+
+  private val RESULT_BLOCK = Regex("<li[^>]*class=\"[^\"]*\\bb_algo\\b[^\"]*\"")
   private val HEADING = Regex("(?s)<h2[^>]*>(.*?)</h2>")
   private val LINK = Regex("(?s)<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>")
   private val SNIPPET = Regex("(?s)<p[^>]*>(.*?)</p>")
@@ -69,48 +90,73 @@ object WebTools {
   }
 
   suspend fun fetch(rawUrl: String): String = withContext(Dispatchers.IO) {
-    val url = UrlGuard.check(rawUrl)
+    var url = UrlGuard.check(rawUrl)
+    var hops = 0
 
-    val request = Request.Builder()
-      .url(url)
-      .header("User-Agent", UA)
-      .header("Accept", "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8")
-      .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-      .get()
-      .build()
+    while (true) {
+      val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", UA)
+        .header("Accept", "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        .get()
+        .build()
 
-    http.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) {
-        throw ToolException("打开网页失败：HTTP ${response.code}")
+      var nextUrl: HttpUrl? = null
+
+      fetchHttp.newCall(request).execute().use { response ->
+        if (response.isRedirect) {
+          if (++hops > MAX_REDIRECTS) {
+            throw ToolException("重定向次数过多")
+          }
+
+          val location = response.header("Location")
+            ?: throw ToolException("重定向缺少目标地址")
+
+          val resolved = url.resolve(location)
+            ?: throw ToolException("无法解析重定向地址：$location")
+
+          nextUrl = UrlGuard.check(resolved.toString())
+          return@use
+        }
+
+        if (!response.isSuccessful) {
+          throw ToolException("打开网页失败：HTTP ${response.code}")
+        }
+
+        val body = response.body ?: throw ToolException("响应为空")
+
+        val type = body.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty()
+
+        val textual = type.startsWith("text/") ||
+          type.contains("json") ||
+          type.contains("xml") ||
+          type.isEmpty()
+
+        if (!textual) {
+          throw ToolException("这个地址不是文本内容（$type），打不开")
+        }
+
+        val raw = readCapped(body, MAX_FETCH_BYTES)
+
+        val text = if (type.contains("html") || raw.trimStart().startsWith("<")) {
+          Html.toText(raw)
+        } else {
+          raw
+        }
+
+        return@withContext if (text.isBlank()) {
+          "这个页面没有可读的正文（可能是纯脚本渲染的）。"
+        } else {
+          text.take(MAX_TEXT_CHARS)
+        }
       }
 
-      val body = response.body ?: throw ToolException("响应为空")
-
-      val type = body.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty()
-
-      val textual = type.startsWith("text/") ||
-        type.contains("json") ||
-        type.contains("xml") ||
-        type.isEmpty()
-
-      if (!textual) {
-        throw ToolException("这个地址不是文本内容（$type），打不开")
-      }
-
-      val raw = readCapped(body, MAX_FETCH_BYTES)
-
-      val text = if (type.contains("html") || raw.trimStart().startsWith("<")) {
-        Html.toText(raw)
-      } else {
-        raw
-      }
-
-      if (text.isBlank()) {
-        "这个页面没有可读的正文（可能是纯脚本渲染的）。"
-      } else {
-        text.take(MAX_TEXT_CHARS)
-      }
+      url = nextUrl ?: throw ToolException("打开网页失败")
     }
+
+    @Suppress("UNREACHABLE_CODE")
+    "" // while(true) 只会在 return@withContext 或抛异常时退出
   }
 
   // ==================== 内部 ====================

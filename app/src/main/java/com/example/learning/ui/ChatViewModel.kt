@@ -163,14 +163,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     val current = session ?: return
 
-    val withUser = current.messages + ChatMessage.user(userText)
+    val sent = current.copy(messages = current.messages + ChatMessage.user(userText))
 
     // 先落盘：用户输入不丢
-    store.save(withUser, current.role)
-    session = current.copy(messages = withUser)
+    store.save(sent.messages, current.role)
+    session = sent
 
     ui = ui.copy(
-      messages = withUser.filter { it.role != ChatMessage.SYSTEM },
+      messages = sent.messages.filter { it.role != ChatMessage.SYSTEM },
       streaming = "",
       busy = true,
       error = null,
@@ -178,12 +178,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       notice = null,
     )
 
-    runStream(userText)
+    runStream(sent, userText)
   }
 
-  /** 用户点「停止」：关 socket，让阻塞中的读立刻返回 */
+  /** 用户点「停止」：取消协程并关 socket，让阻塞中的读立刻返回 */
   fun cancel() {
     cancelRequested = true
+    streamJob?.cancel()
     client?.cancelStream()
   }
 
@@ -269,14 +270,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
   // ==================== 一轮对话 ====================
 
-  private fun runStream(userText: String) {
+  private fun runStream(sent: OpenedSession, userText: String) {
     val api = client ?: return
-    val current = session ?: return
-    val role = current.role
+    val role = sent.role
 
     // 发给模型的是裁剪后的副本，存档不动
     // 再补一条「当前时间」的 system 上下文，只影响这次请求
-    val chain = TimeContext.inject(ChatStore.trim(current.messages)).toMutableList()
+    val chain = TimeContext.inject(ChatStore.trim(sent.messages)).toMutableList()
 
     cancelRequested = false
 
@@ -311,7 +311,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
           }
 
-          if (!stillCurrent(role)) return@launch
+          if (session !== sent) return@launch
 
           if (toolCalls.isEmpty()) {
             reply = text.toString()
@@ -337,24 +337,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
 
-        if (!stillCurrent(role)) return@launch
+        if (session !== sent) return@launch
 
         if (cancelRequested) {
           cancelRequested = false
-          rollback(role, userText, notice = "已停止，可以点重发")
+          rollback(sent, userText, notice = "已停止，可以点重发")
           return@launch
         }
 
         // 接口没给内容就别往存档里塞空回复
         if (reply.isEmpty()) {
-          rollback(role, userText, error = "接口没有返回任何内容")
+          rollback(sent, userText, error = "接口没有返回任何内容")
           return@launch
         }
 
-        val withReply = current.messages + ChatMessage.assistant(reply)
+        val withReply = sent.messages + ChatMessage.assistant(reply)
 
         store.save(withReply, role)
-        session = current.copy(messages = withReply)
+        session = sent.copy(messages = withReply)
 
         ui = ui.copy(
           messages = withReply.filter { it.role != ChatMessage.SYSTEM },
@@ -362,10 +362,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           busy = false,
         )
       } catch (cancelled: CancellationException) {
-        rollback(role, userText, notice = "已停止，可以点重发")
+        rollback(sent, userText, notice = "已停止，可以点重发")
         throw cancelled
       } catch (error: Exception) {
-        rollback(role, userText, error = ErrorTranslator.describe(error))
+        rollback(sent, userText, error = ErrorTranslator.describe(error))
       }
     }
   }
@@ -375,20 +375,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
    * 对应 Python 版 give_up()。
    */
   private fun rollback(
-    role: String,
+    sent: OpenedSession,
     userText: String,
     error: String? = null,
     notice: String? = null,
   ) {
-    val current = session ?: return
+    // 中途切过角色 / 清空过 / 又发了一条，就别动新会话。
+    // 用对象身份而不是角色名判断：切走再切回同一角色也不能误删。
+    if (session !== sent) return
 
-    // 中途切过角色就别动新会话
-    if (current.role != role) return
+    val withoutUser = sent.messages.dropLast(1)
 
-    val withoutUser = current.messages.dropLast(1)
-
-    store.save(withoutUser, role)
-    session = current.copy(messages = withoutUser)
+    store.save(withoutUser, sent.role)
+    session = sent.copy(messages = withoutUser)
+    cancelRequested = false
 
     ui = ui.copy(
       messages = withoutUser.filter { it.role != ChatMessage.SYSTEM },
@@ -399,8 +399,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       notice = notice,
     )
   }
-
-  private fun stillCurrent(role: String): Boolean = session?.role == role
 
   private fun OpenedSession.visibleMessages(): List<ChatMessage> =
     messages.filter { it.role != ChatMessage.SYSTEM }

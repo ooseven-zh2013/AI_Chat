@@ -26,6 +26,7 @@ build/
 
 # 本项目工作数据：记忆、截图、临时脚本，不进仓库
 .workbuddy/
+.memory/
 
 # Android Studio 生成的本地 JVM 指向，机器相关
 gradle/gradle-daemon-jvm.properties

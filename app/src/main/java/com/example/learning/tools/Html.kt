@@ -33,16 +33,9 @@ object Html {
   }
 
   fun decodeEntities(text: String): String {
-    var result = text
-      .replace("&nbsp;", " ")
-      .replace("&amp;", "&")
-      .replace("&lt;", "<")
-      .replace("&gt;", ">")
-      .replace("&quot;", "\"")
-      .replace("&apos;", "'")
-      .replace("&#39;", "'")
-
-    result = NUMERIC_ENTITY.replace(result) { match ->
+    // 先解数字实体，再解命名实体，&amp; 放最后：
+    // 否则 &amp;lt; 会被二次解码成 <，把网页里的字面量改坏。
+    var result = NUMERIC_ENTITY.replace(text) { match ->
       val (hexFlag, digits) = match.destructured
       val code = digits.toIntOrNull(if (hexFlag.isEmpty()) 10 else 16)
 
@@ -52,6 +45,15 @@ object Html {
         String(Character.toChars(code))
       }
     }
+
+    result = result
+      .replace("&nbsp;", " ")
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&quot;", "\"")
+      .replace("&apos;", "'")
+      .replace("&#39;", "'")
+      .replace("&amp;", "&")
 
     return result
   }

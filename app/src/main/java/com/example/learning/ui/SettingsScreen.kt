@@ -1,5 +1,6 @@
 package com.example.learning.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,6 +69,12 @@ fun SettingsScreen(onBack: () -> Unit) {
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
   fun draftClient(requireModel: Boolean): Result<OpenAiClient> =
     AiConfig.create(baseUrl, apiKey, model, requireModel).map { OpenAiClient(it) }
+
+  // 系统返回键和顶栏「返回」保持一致：保存并回聊天页，别直接退出 App
+  BackHandler {
+    persist()
+    onBack()
+  }
 
   Scaffold(
     topBar = {

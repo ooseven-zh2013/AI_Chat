@@ -2,6 +2,7 @@ package com.example.learning.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -143,11 +144,14 @@ class OpenAiClient(private val config: AiConfig) {
     messages: List<ChatMessage>,
     tools: List<ToolSpec> = emptyList(),
   ): Flow<ChatStreamEvent> = flow {
+    currentCoroutineContext().ensureActive()
+
     val call = http.newCall(
       buildChatRequest(buildRequestBody(messages, stream = true, tools = tools))
     )
 
     streamingCall = call
+    currentCoroutineContext().ensureActive()
 
     val text = StringBuilder()
     val builders = LinkedHashMap<Int, ToolCallBuilder>()
@@ -273,12 +277,13 @@ class OpenAiClient(private val config: AiConfig) {
 
   /** 非流式：choices[0].message.content */
   private fun extractContent(raw: String): String? = try {
-    JSONObject(raw)
+    val message = JSONObject(raw)
       .optJSONArray("choices")
       ?.optJSONObject(0)
       ?.optJSONObject("message")
-      ?.optString("content")
-      ?.takeIf { it.isNotEmpty() }
+      ?: return null
+
+    if (message.isNull("content")) null else message.optString("content").takeIf { it.isNotEmpty() }
   } catch (error: JSONException) {
     null
   }

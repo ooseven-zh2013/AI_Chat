@@ -30,11 +30,14 @@ object TimeContext {
     val weekday = WEEKDAYS[calendar.get(Calendar.DAY_OF_WEEK) - 1]
 
     val offsetMinutes = zone.getOffset(now.time) / 60_000
+    val sign = if (offsetMinutes < 0) '-' else '+'
+    val absMinutes = abs(offsetMinutes)
     val offset = String.format(
       Locale.US,
-      "GMT%+03d:%02d",
-      offsetMinutes / 60,
-      abs(offsetMinutes % 60),
+      "GMT%c%02d:%02d",
+      sign,
+      absMinutes / 60,
+      absMinutes % 60,
     )
 
     return ChatMessage.system(

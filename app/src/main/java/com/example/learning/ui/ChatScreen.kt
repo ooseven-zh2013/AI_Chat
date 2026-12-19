@@ -87,7 +87,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
         actions = {
           TextButton(onClick = { showRoles = true }) { Text("角色") }
           TextButton(onClick = onOpenSettings) { Text("设置") }
-          TextButton(onClick = { showClear = true }) { Text("清空") }
+          TextButton(onClick = { showClear = true }, enabled = !ui.busy) { Text("清空") }
         },
       )
     },
