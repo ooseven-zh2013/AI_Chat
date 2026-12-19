@@ -10,7 +10,7 @@ import com.example.learning.ai.AiConfig
  * 优先级：App 里保存过的值 > ai.properties 打进来的 BuildConfig 默认值。
  * 对应 Python 版从 .env 读配置，区别是这里改完不用重新打包。
  */
-class SettingsStore(context: Context) {
+class SettingsStore(private val context: Context) {
 
   private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -70,7 +70,7 @@ class SettingsStore(context: Context) {
   }
 
   /** 转成调用层要的配置；缺项直接失败，别带着空 key 去请求 */
-  fun toConfig(): Result<AiConfig> = AiConfig.create(baseUrl, apiKey, model)
+  fun toConfig(): Result<AiConfig> = AiConfig.create(context, baseUrl, apiKey, model)
 
   private companion object {
     const val KEY_BASE_URL = "base_url"

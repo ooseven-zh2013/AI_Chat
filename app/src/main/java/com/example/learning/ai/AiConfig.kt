@@ -1,5 +1,8 @@
 package com.example.learning.ai
 
+import android.content.Context
+import com.example.learning.R
+
 /**
  * 接口配置。对应 Python 版 config.py 的 Settings。
  *
@@ -26,20 +29,23 @@ data class AiConfig(
      * [requireModel] 为 false 时允许模型名为空 —— 拉模型列表用不着模型名。
      */
     fun create(
+      context: Context,
       baseUrl: String,
       apiKey: String,
       model: String,
       requireModel: Boolean = true,
     ): Result<AiConfig> {
       val missing = when {
-        baseUrl.isBlank() -> "接口地址 base_url"
-        apiKey.isBlank() -> "API Key"
-        requireModel && model.isBlank() -> "模型名"
+        baseUrl.isBlank() -> context.getString(R.string.config_missing_base_url)
+        apiKey.isBlank() -> context.getString(R.string.config_missing_api_key)
+        requireModel && model.isBlank() -> context.getString(R.string.config_missing_model)
         else -> null
       }
 
       if (missing != null) {
-        return Result.failure(AiException("还没填 $missing，去「设置」里补上"))
+        return Result.failure(
+          AiException(context.getString(R.string.config_missing_message, missing))
+        )
       }
 
       return Result.success(

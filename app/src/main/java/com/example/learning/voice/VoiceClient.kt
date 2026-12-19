@@ -1,5 +1,7 @@
 package com.example.learning.voice
 
+import android.content.Context
+import com.example.learning.R
 import com.example.learning.ai.ErrorTranslator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,9 +23,9 @@ data class VoiceInfo(
   val languages: List<String>,
 )
 
-private fun describeVoiceError(error: Throwable): String = when (error) {
+private fun describeVoiceError(context: Context, error: Throwable): String = when (error) {
   is VoiceException -> error.message.orEmpty()
-  else -> ErrorTranslator.describe(error)
+  else -> ErrorTranslator.describe(context, error)
 }
 
 /**
@@ -33,7 +35,7 @@ private fun describeVoiceError(error: Throwable): String = when (error) {
  * 根地址 https://api.weilanpeiban.com，鉴权 Bearer 平台 API key。
  * 语音合成 POST /v1/audio/speech，音色列表 GET /v1/voices（公开）。
  */
-class VoiceClient(private val apiKey: String) {
+class VoiceClient(private val apiKey: String, private val context: Context) {
 
   private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -106,7 +108,7 @@ class VoiceClient(private val apiKey: String) {
         throw VoiceException(parseError(body?.string().orEmpty(), response.code))
       }
 
-      body?.bytes() ?: throw VoiceException("语音服务返回了空响应")
+      body?.bytes() ?: throw VoiceException(context.getString(R.string.voice_empty_response))
     }
   }
 
@@ -117,7 +119,7 @@ class VoiceClient(private val apiKey: String) {
       null
     }
 
-    return message ?: "语音服务请求失败（HTTP $code）"
+    return message ?: context.getString(R.string.voice_http_failed, code)
   }
 
   companion object {
@@ -300,10 +302,10 @@ object VoiceCatalog {
     val cleaned = clean(text)
     val chunks = splitText(cleaned)
 
-    if (chunks.isEmpty()) throw VoiceException("没有可朗读的文字")
+    if (chunks.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
 
     val selection = resolve(role, title, cleaned)
-    val client = VoiceClient(apiKey)
+    val client = VoiceClient(apiKey, context)
     // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
     val dir = File(context.filesDir, "tts").apply { mkdirs() }
     val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
@@ -318,7 +320,7 @@ object VoiceCatalog {
       } else {
         val bytes = client.synthesize(chunk, selection.voice, selection.language, selection.translate)
 
-        if (bytes.isEmpty()) throw VoiceException("语音服务返回了空音频")
+        if (bytes.isEmpty()) throw VoiceException(context.getString(R.string.voice_empty_audio))
 
         val temp = File(dir, file.name + ".tmp")
         temp.writeBytes(bytes)
@@ -354,5 +356,5 @@ object VoiceCatalog {
     }
   }
 
-  fun describe(error: Throwable): String = describeVoiceError(error)
+  fun describe(context: Context, error: Throwable): String = describeVoiceError(context, error)
 }

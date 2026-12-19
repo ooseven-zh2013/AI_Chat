@@ -1,6 +1,7 @@
 package com.example.learning.data
 
 import android.content.Context
+import com.example.learning.R
 import com.example.learning.ai.ChatMessage
 import java.io.IOException
 
@@ -27,7 +28,7 @@ class PersonaRepository(private val context: Context) {
   fun loadCard(role: String): String = try {
     context.assets.open("$dir/$role$SUFFIX").bufferedReader().use { it.readText() }
   } catch (error: IOException) {
-    throw PersonaException("找不到人格卡：$dir/$role$SUFFIX")
+    throw PersonaException(context.getString(R.string.persona_not_found, "$dir/$role$SUFFIX"))
   }
 
   /** 对话历史的起点：只有一条 system。对应 Python 版的 build_origin */

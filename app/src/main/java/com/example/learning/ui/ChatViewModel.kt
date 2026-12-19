@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.learning.R
 import com.example.learning.ai.AiConfig
 import com.example.learning.ai.ChatMessage
 import com.example.learning.ai.ChatStreamEvent
@@ -59,11 +60,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
   private val store = ChatStore(application)
   private val state = AppState(application)
   private val settings = SettingsStore(application)
-  private val voicePlayer = VoicePlayer()
+  private val voicePlayer = VoicePlayer(application)
   private var voiceJob: Job? = null
 
+  private fun str(resId: Int, vararg args: Any): String =
+    getApplication<Application>().getString(resId, *args)
+
   private var configResult: Result<AiConfig> = settings.toConfig()
-  private var client: OpenAiClient? = configResult.getOrNull()?.let(::OpenAiClient)
+  private var client: OpenAiClient? = configResult.getOrNull()?.let { OpenAiClient(it, application) }
 
   var ui by mutableStateOf(ChatUiState())
     private set
@@ -90,7 +94,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     client?.cancelStream()
 
     configResult = settings.toConfig()
-    client = configResult.getOrNull()?.let(::OpenAiClient)
+    client = configResult.getOrNull()?.let {
+      OpenAiClient(it, getApplication<Application>())
+    }
 
     val failure = configResult.exceptionOrNull()
 
@@ -122,7 +128,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val roles = persona.listRoles()
 
     if (roles.isEmpty()) {
-      ui = ui.copy(loading = false, configError = "assets/personality 里没有找到人格卡")
+      ui = ui.copy(loading = false, configError = str(R.string.persona_dir_empty))
       return
     }
 
@@ -136,7 +142,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val opened = try {
       SessionRepository.open(persona, store, role)
     } catch (error: Exception) {
-      ui = ui.copy(loading = false, configError = error.message ?: "打开会话失败")
+      ui = ui.copy(loading = false, configError = error.message ?: str(R.string.session_open_failed))
       return
     }
 
@@ -156,7 +162,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       pendingText = null,
       speakingIndex = null,
       notice = when {
-        opened.reset -> "人格卡已变更，旧记录不再载入（已备份）"
+        opened.reset -> str(R.string.notice_persona_changed)
         else -> notice
       },
     )
@@ -263,7 +269,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       streaming = "",
       error = null,
       pendingText = null,
-      notice = "上下文已清除",
+      notice = str(R.string.notice_context_cleared),
     )
   }
 
@@ -313,7 +319,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val apiKey = settings.voiceApiKey.trim()
 
     if (apiKey.isEmpty()) {
-      ui = ui.copy(error = "还没填语音 API Key，去「设置」里补上")
+      ui = ui.copy(error = str(R.string.voice_key_missing_go_settings))
       return
     }
 
@@ -341,9 +347,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (ui.speakingIndex == index) {
           val message = when (error) {
             is VoiceException -> error.message.orEmpty()
-            else -> ErrorTranslator.describe(error)
+            else -> ErrorTranslator.describe(getApplication(), error)
           }
-          ui = ui.copy(speakingIndex = null, error = "语音朗读失败：$message")
+          ui = ui.copy(speakingIndex = null, error = str(R.string.voice_speak_failed, message))
         }
       }
     }
@@ -422,13 +428,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         if (cancelRequested) {
           cancelRequested = false
-          rollback(sent, userText, notice = "已停止，可以点重发")
+          rollback(sent, userText, notice = str(R.string.notice_stopped))
           return@launch
         }
 
         // 接口没给内容就别往存档里塞空回复
         if (reply.isEmpty()) {
-          rollback(sent, userText, error = "接口没有返回任何内容")
+          rollback(sent, userText, error = str(R.string.error_empty_reply))
           return@launch
         }
 
@@ -453,10 +459,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
       } catch (cancelled: CancellationException) {
-        rollback(sent, userText, notice = "已停止，可以点重发")
+        rollback(sent, userText, notice = str(R.string.notice_stopped))
         throw cancelled
       } catch (error: Exception) {
-        rollback(sent, userText, error = ErrorTranslator.describe(error))
+        rollback(sent, userText, error = ErrorTranslator.describe(getApplication(), error))
       }
     }
   }

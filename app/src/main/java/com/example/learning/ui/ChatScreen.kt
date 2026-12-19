@@ -38,8 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.learning.R
 import com.example.learning.ai.ChatMessage
 
 /**
@@ -50,6 +52,7 @@ import com.example.learning.ai.ChatMessage
 @Composable
 fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel()) {
   val ui = viewModel.ui
+  val fallbackTitle = stringResource(R.string.chat_title_fallback)
 
   var input by rememberSaveable { mutableStateOf("") }
   var showRoles by remember { mutableStateOf(false) }
@@ -72,7 +75,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
         title = {
           Column {
             Text(
-              text = ui.displayName.ifEmpty { "对话" },
+              text = ui.displayName.ifEmpty { fallbackTitle },
               style = MaterialTheme.typography.titleMedium,
             )
             if (ui.role.isNotEmpty()) {
@@ -85,9 +88,9 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           }
         },
         actions = {
-          TextButton(onClick = { showRoles = true }) { Text("角色") }
-          TextButton(onClick = onOpenSettings) { Text("设置") }
-          TextButton(onClick = { showClear = true }, enabled = !ui.busy) { Text("清空") }
+          TextButton(onClick = { showRoles = true }) { Text(stringResource(R.string.action_roles)) }
+          TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_settings)) }
+          TextButton(onClick = { showClear = true }, enabled = !ui.busy) { Text(stringResource(R.string.action_clear)) }
         },
       )
     },
@@ -122,9 +125,9 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           ),
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
-            Text("配置有问题", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.config_error_title), style = MaterialTheme.typography.titleSmall)
             Text(configError, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onOpenSettings) { Text("去设置") }
+            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_go_settings)) }
           }
         }
         return@Column
@@ -204,12 +207,12 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "这条没发出去",
+            text = stringResource(R.string.message_not_sent),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          TextButton(onClick = viewModel::retry) { Text("重发") }
+          TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_resend)) }
         }
       }
 
@@ -224,7 +227,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           value = input,
           onValueChange = { input = it },
           modifier = Modifier.weight(1f),
-          placeholder = { Text("说点什么…") },
+          placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
           maxLines = 4,
         )
 
@@ -239,7 +242,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           },
           enabled = ui.busy || input.isNotBlank(),
         ) {
-          Text(if (ui.busy) "停止" else "发送")
+          Text(if (ui.busy) stringResource(R.string.action_stop) else stringResource(R.string.action_send))
         }
       }
     }
@@ -248,7 +251,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
   if (showRoles) {
     AlertDialog(
       onDismissRequest = { showRoles = false },
-      title = { Text("切换角色") },
+      title = { Text(stringResource(R.string.role_dialog_title)) },
       text = {
         Column {
           ui.roles.forEach { option ->
@@ -260,7 +263,11 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
               modifier = Modifier.fillMaxWidth(),
             ) {
               Text(
-                text = if (option.role == ui.role) "● ${option.title}" else "   ${option.title}",
+                text = if (option.role == ui.role) {
+                  stringResource(R.string.role_option_selected, option.title)
+                } else {
+                  stringResource(R.string.role_option_unselected, option.title)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Start,
               )
@@ -269,7 +276,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
         }
       },
       confirmButton = {
-        TextButton(onClick = { showRoles = false }) { Text("关闭") }
+        TextButton(onClick = { showRoles = false }) { Text(stringResource(R.string.action_close)) }
       },
     )
   }
@@ -277,9 +284,9 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
   if (showClear) {
     AlertDialog(
       onDismissRequest = { showClear = false },
-      title = { Text("清空上下文？") },
+      title = { Text(stringResource(R.string.clear_dialog_title)) },
       text = {
-        Text("会删掉和「${ui.displayName}」的全部聊天记录，只留人格卡。找不回来的。")
+        Text(stringResource(R.string.clear_dialog_message, ui.displayName))
       },
       confirmButton = {
         TextButton(
@@ -287,10 +294,10 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
             viewModel.clearContext()
             showClear = false
           },
-        ) { Text("清空") }
+        ) { Text(stringResource(R.string.action_clear)) }
       },
       dismissButton = {
-        TextButton(onClick = { showClear = false }) { Text("取消") }
+        TextButton(onClick = { showClear = false }) { Text(stringResource(R.string.action_cancel)) }
       },
     )
   }
@@ -302,7 +309,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
 
     AlertDialog(
       onDismissRequest = { editingIndex = null },
-      title = { Text("修改这条消息") },
+      title = { Text(stringResource(R.string.edit_dialog_title)) },
       text = {
         Column {
           OutlinedTextField(
@@ -315,9 +322,9 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
 
           Text(
             text = if (dropped > 0) {
-              "保存后从这里重新开始，后面的 $dropped 条记录会被删掉。"
+              stringResource(R.string.edit_dialog_dropped, dropped)
             } else {
-              "保存后用这条重新生成回复。"
+              stringResource(R.string.edit_dialog_confirm_hint)
             },
             modifier = Modifier.padding(top = 10.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -332,10 +339,10 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
             editingIndex = null
           },
           enabled = draft.isNotBlank(),
-        ) { Text("保存并重发") }
+        ) { Text(stringResource(R.string.action_save_resend)) }
       },
       dismissButton = {
-        TextButton(onClick = { editingIndex = null }) { Text("取消") }
+        TextButton(onClick = { editingIndex = null }) { Text(stringResource(R.string.action_cancel)) }
       },
     )
   }
@@ -383,7 +390,7 @@ private fun MessageBubble(
 
     if (onEdit != null) {
       Text(
-        text = "修改",
+        text = stringResource(R.string.action_edit),
         modifier = Modifier
           .clickable(onClick = onEdit)
           .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -394,7 +401,7 @@ private fun MessageBubble(
 
     if (onSpeak != null) {
       Text(
-        text = if (speaking) "停止朗读" else "朗读",
+        text = if (speaking) stringResource(R.string.action_stop_speaking) else stringResource(R.string.action_speak),
         modifier = Modifier
           .clickable(onClick = onSpeak)
           .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -415,12 +422,16 @@ private fun EmptyHint(displayName: String) {
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Text(
-      text = if (displayName.isEmpty()) "还没有聊天记录" else "和「$displayName」还没有聊天记录",
+      text = if (displayName.isEmpty()) {
+        stringResource(R.string.empty_chat_no_name)
+      } else {
+        stringResource(R.string.empty_chat_with_name, displayName)
+      },
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(
-      text = "上面的「角色」可以换人，「设置」里填接口和测连接。",
+      text = stringResource(R.string.empty_chat_hint),
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

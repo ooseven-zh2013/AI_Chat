@@ -1,12 +1,14 @@
 package com.example.learning.voice
 
+import android.content.Context
 import android.media.MediaPlayer
+import com.example.learning.R
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resumeWithException
 
 /** 按顺序播放本地 mp3 文件；配合协程取消做「停止朗读」 */
-class VoicePlayer {
+class VoicePlayer(private val context: Context) {
 
   private var player: MediaPlayer? = null
 
@@ -27,7 +29,14 @@ class VoicePlayer {
     } catch (error: Exception) {
       if (player === media) player = null
       runCatching { media.release() }
-      continuation.resumeWithException(VoiceException("音频文件无法播放：${error.message ?: "未知错误"}"))
+      continuation.resumeWithException(
+        VoiceException(
+          context.getString(
+            R.string.voice_file_play_failed,
+            error.message ?: context.getString(R.string.unknown_error),
+          )
+        )
+      )
       return@suspendCancellableCoroutine
     }
 
@@ -46,7 +55,9 @@ class VoicePlayer {
       if (player === mp) player = null
       runCatching { mp.release() }
       if (continuation.isActive) {
-        continuation.resumeWithException(VoiceException("播放失败（$what/$extra）"))
+        continuation.resumeWithException(
+          VoiceException(context.getString(R.string.voice_play_failed, what, extra))
+        )
       }
       true
     }

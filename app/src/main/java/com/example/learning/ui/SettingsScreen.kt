@@ -33,8 +33,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.learning.R
 import com.example.learning.ai.AiConfig
 import com.example.learning.ai.ChatMessage
 import com.example.learning.ai.ErrorTranslator
@@ -70,7 +72,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   var voiceApiKey by remember { mutableStateOf(store.voiceApiKey) }
   var voiceAutoPlay by remember { mutableStateOf(store.voiceAutoPlay) }
 
-  val player = remember { VoicePlayer() }
+  val player = remember { VoicePlayer(context) }
 
   DisposableEffect(Unit) {
     onDispose { player.stop() }
@@ -83,7 +85,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
 
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
   fun draftClient(requireModel: Boolean): Result<OpenAiClient> =
-    AiConfig.create(baseUrl, apiKey, model, requireModel).map { OpenAiClient(it) }
+    AiConfig.create(context, baseUrl, apiKey, model, requireModel).map { OpenAiClient(it, context) }
 
   // 系统返回键和顶栏「返回」保持一致：保存并回聊天页，别直接退出 App
   BackHandler {
@@ -94,14 +96,14 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   Scaffold(
     topBar = {
       TopAppBar(
-        title = { Text("设置") },
+        title = { Text(stringResource(R.string.action_settings)) },
         navigationIcon = {
           TextButton(
             onClick = {
               persist()
               onBack()
             },
-          ) { Text("返回") }
+          ) { Text(stringResource(R.string.action_back)) }
         },
       )
     },
@@ -116,7 +118,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "这里填的值会覆盖打包时的 ai.properties，「恢复默认」可以退回去。",
+        text = stringResource(R.string.settings_intro),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -125,8 +127,8 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         value = baseUrl,
         onValueChange = { baseUrl = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("接口地址 base_url") },
-        placeholder = { Text("https://api.openai.com/v1") },
+        label = { Text(stringResource(R.string.settings_base_url_label)) },
+        placeholder = { Text(stringResource(R.string.settings_base_url_placeholder)) },
         singleLine = true,
       )
 
@@ -134,7 +136,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         value = apiKey,
         onValueChange = { apiKey = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("API Key") },
+        label = { Text(stringResource(R.string.settings_api_key_label)) },
         singleLine = true,
       )
 
@@ -146,7 +148,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           value = model,
           onValueChange = { model = it },
           modifier = Modifier.weight(1f),
-          label = { Text("模型名 model") },
+          label = { Text(stringResource(R.string.settings_model_label)) },
           singleLine = true,
         )
 
@@ -155,21 +157,25 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             scope.launch {
               busy = true
               ok = null
-              status = "拉取模型列表…"
+              status = context.getString(R.string.settings_models_loading)
 
               try {
                 val api = draftClient(requireModel = false).getOrThrow()
                 val list = api.listModels()
 
                 models = list
-                status = if (list.isEmpty()) "接口通了，但没返回模型" else "拿到 ${list.size} 个模型"
+                status = if (list.isEmpty()) {
+                  context.getString(R.string.settings_models_empty)
+                } else {
+                  context.getString(R.string.settings_models_loaded, list.size)
+                }
                 ok = list.isNotEmpty()
 
                 if (list.isNotEmpty()) showModels = true
               } catch (cancelled: CancellationException) {
                 throw cancelled
               } catch (error: Exception) {
-                status = ErrorTranslator.describe(error)
+                status = ErrorTranslator.describe(context, error)
                 ok = false
               } finally {
                 busy = false
@@ -178,7 +184,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           },
           enabled = !busy,
           modifier = Modifier.padding(top = 8.dp),
-        ) { Text("模型列表") }
+        ) { Text(stringResource(R.string.settings_models_button)) }
       }
 
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -187,18 +193,18 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             scope.launch {
               busy = true
               ok = null
-              status = "发一条测试请求…"
+              status = context.getString(R.string.settings_test_chat_loading)
 
               try {
                 val api = draftClient(requireModel = true).getOrThrow()
                 val reply = api.chat(listOf(ChatMessage.user("hi")), maxTokens = 16)
 
-                status = "对话正常 · 回复「${reply.trim()}」"
+                status = context.getString(R.string.settings_test_chat_ok, reply.trim())
                 ok = true
               } catch (cancelled: CancellationException) {
                 throw cancelled
               } catch (error: Exception) {
-                status = ErrorTranslator.describe(error)
+                status = ErrorTranslator.describe(context, error)
                 ok = false
               } finally {
                 busy = false
@@ -206,7 +212,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             }
           },
           enabled = !busy,
-        ) { Text("测试对话") }
+        ) { Text(stringResource(R.string.settings_test_chat_button)) }
       }
 
       if (status.isNotEmpty()) {
@@ -225,10 +231,10 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         Button(
           onClick = {
             persist()
-            status = "已保存，返回后生效"
+            status = context.getString(R.string.settings_saved)
             ok = true
           },
-        ) { Text("保存") }
+        ) { Text(stringResource(R.string.action_save)) }
 
         OutlinedButton(
           onClick = {
@@ -240,14 +246,14 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             voiceApiKey = store.voiceApiKey
             voiceAutoPlay = store.voiceAutoPlay
 
-            status = "已恢复默认值（语音设置也清空了）"
+            status = context.getString(R.string.settings_reset_done)
             ok = true
           },
-        ) { Text("恢复默认") }
+        ) { Text(stringResource(R.string.action_reset)) }
       }
 
       Text(
-        text = "语音朗读 · 蔚蓝陪伴 TTS\n填平台 API Key 后可在每条回复下点「朗读」。",
+        text = stringResource(R.string.settings_voice_section),
         modifier = Modifier.padding(top = 12.dp),
         style = MaterialTheme.typography.titleSmall,
       )
@@ -256,12 +262,12 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         value = voiceApiKey,
         onValueChange = { voiceApiKey = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("语音 API Key（sk-wlpb-…）") },
+        label = { Text(stringResource(R.string.settings_voice_api_key_label)) },
         singleLine = true,
       )
 
       Text(
-        text = "音色自动按当前角色识别（早濑优香→优香、空崎日奈→日奈、天童爱丽丝→爱丽丝、天童凯伊→柯伊；未收录角色默认用优香）。",
+        text = stringResource(R.string.settings_voice_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -275,7 +281,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           checked = voiceAutoPlay,
           onCheckedChange = { voiceAutoPlay = it },
         )
-        Text(text = "每次回复自动朗读", style = MaterialTheme.typography.bodyMedium)
+        Text(text = stringResource(R.string.settings_voice_auto_play), style = MaterialTheme.typography.bodyMedium)
       }
 
       OutlinedButton(
@@ -283,30 +289,33 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           scope.launch {
             busy = true
             ok = null
-            status = "合成测试语音…"
+            status = context.getString(R.string.settings_voice_testing)
 
             try {
               val key = voiceApiKey.trim()
 
-              if (key.isEmpty()) throw VoiceException("还没填语音 API Key")
+              if (key.isEmpty()) throw VoiceException(context.getString(R.string.voice_key_missing))
 
               val files = VoiceCatalog.synthesizeAll(
                 context,
                 key,
                 role,
                 roleTitle,
-                "老师，今天也要一起加油哦！",
+                context.getString(R.string.voice_test_sentence),
               )
 
               player.stop()
               player.play(files)
 
-              status = "语音合成正常（音色：${VoiceCatalog.resolveVoice(role, roleTitle)}）"
+              status = context.getString(
+                R.string.settings_voice_test_ok,
+                VoiceCatalog.resolveVoice(role, roleTitle),
+              )
               ok = true
             } catch (cancelled: CancellationException) {
               throw cancelled
             } catch (error: Exception) {
-              status = VoiceCatalog.describe(error)
+              status = VoiceCatalog.describe(context, error)
               ok = false
             } finally {
               busy = false
@@ -314,14 +323,14 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
           }
         },
         enabled = !busy,
-      ) { Text("测试语音") }
+      ) { Text(stringResource(R.string.settings_voice_test_button)) }
     }
   }
 
   if (showModels) {
     AlertDialog(
       onDismissRequest = { showModels = false },
-      title = { Text("选择模型（${models.size}）") },
+      title = { Text(stringResource(R.string.settings_models_dialog_title, models.size)) },
       text = {
         LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
           items(models) { id ->
@@ -333,7 +342,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
               modifier = Modifier.fillMaxWidth(),
             ) {
               Text(
-                text = if (id == model) "● $id" else id,
+                text = if (id == model) stringResource(R.string.model_option_selected, id) else id,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Start,
               )
@@ -342,7 +351,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         }
       },
       confirmButton = {
-        TextButton(onClick = { showModels = false }) { Text("关闭") }
+        TextButton(onClick = { showModels = false }) { Text(stringResource(R.string.action_close)) }
       },
     )
   }

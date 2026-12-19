@@ -1,5 +1,7 @@
 package com.example.learning.ai
 
+import android.content.Context
+import com.example.learning.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -25,7 +27,7 @@ import java.util.concurrent.TimeUnit
  * 有意关掉 OkHttp 的自动重试：一次调用就是一次请求，重不重试交给上层决定，
  * 否则界面会毫无反馈地卡住，重试次数也对不上。
  */
-class OpenAiClient(private val config: AiConfig) {
+class OpenAiClient(private val config: AiConfig, private val context: Context) {
 
   private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -60,14 +62,14 @@ class OpenAiClient(private val config: AiConfig) {
       probe.newCall(request).execute().use { response ->
         if (response.isSuccessful) {
           val elapsed = (System.nanoTime() - started) / 1_000_000
-          ProbeResult(true, "连接正常 · ${elapsed} ms")
+          ProbeResult(true, context.getString(R.string.connection_ok, elapsed))
         } else {
           val body = response.body?.string()
-          ProbeResult(false, ErrorTranslator.forHttp(response.code, body).message.orEmpty())
+          ProbeResult(false, ErrorTranslator.forHttp(context, response.code, body).message.orEmpty())
         }
       }
     } catch (error: IOException) {
-      ProbeResult(false, ErrorTranslator.describe(error))
+      ProbeResult(false, ErrorTranslator.describe(context, error))
     }
   }
 
@@ -90,7 +92,7 @@ class OpenAiClient(private val config: AiConfig) {
       val text = response.body?.string().orEmpty()
 
       if (!response.isSuccessful) {
-        throw ErrorTranslator.forHttp(response.code, text)
+        throw ErrorTranslator.forHttp(context, response.code, text)
       }
 
       val data = try {
@@ -124,10 +126,12 @@ class OpenAiClient(private val config: AiConfig) {
       val text = response.body?.string().orEmpty()
 
       if (!response.isSuccessful) {
-        throw ErrorTranslator.forHttp(response.code, text)
+        throw ErrorTranslator.forHttp(context, response.code, text)
       }
 
-      extractContent(text) ?: throw AiException("响应里没有内容：${text.take(200)}")
+      extractContent(text) ?: throw AiException(
+        context.getString(R.string.response_empty_content, text.take(200))
+      )
     }
   }
 
@@ -159,10 +163,11 @@ class OpenAiClient(private val config: AiConfig) {
     try {
       call.execute().use { response ->
         if (!response.isSuccessful) {
-          throw ErrorTranslator.forHttp(response.code, response.body?.string())
+          throw ErrorTranslator.forHttp(context, response.code, response.body?.string())
         }
 
-        val source = response.body?.source() ?: throw AiException("响应体为空")
+        val source = response.body?.source()
+          ?: throw AiException(context.getString(R.string.response_body_empty))
 
         while (currentCoroutineContext().isActive) {
           val line = source.readUtf8Line() ?: break
