@@ -28,13 +28,13 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-  namespace = "com.example.learning"
+  namespace = "com.example.aichat"
   compileSdk {
     version = release(37)
   }
 
   defaultConfig {
-    applicationId = "com.example.learning"
+    applicationId = "com.example.aichat"
     minSdk = 24
     targetSdk = 37
     versionCode = 1

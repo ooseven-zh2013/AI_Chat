@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Learning</string>
+    <string name="app_name">AI Chat</string>
 
     <!-- 通用操作 -->
     <string name="action_roles">角色</string>

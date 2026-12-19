@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Learning"
+rootProject.name = "AI_Chat"
 include(":app")
