@@ -77,12 +77,21 @@ class VoiceClient(private val apiKey: String) {
   }
 
   /** 合成一段文本（≤1000 字），返回 mp3 字节。cache=true 时命中服务端缓存不计额度。 */
-  suspend fun synthesize(text: String, voice: String): ByteArray = withContext(Dispatchers.IO) {
+  suspend fun synthesize(
+    text: String,
+    voice: String,
+    language: String? = null,
+    translate: Boolean = false,
+  ): ByteArray = withContext(Dispatchers.IO) {
     val payload = JSONObject()
       .put("input", text)
       .put("voice", voice)
       .put("response_format", "mp3")
       .put("cache", true)
+      .apply {
+        if (!language.isNullOrBlank()) put("language", language)
+        if (translate) put("translate", true)
+      }
 
     val request = Request.Builder()
       .url("$BASE_URL/v1/audio/speech")
@@ -120,14 +129,100 @@ class VoiceClient(private val apiKey: String) {
 /** 人格卡角色 → 默认音色（设置里没指定音色时用） */
 object VoiceCatalog {
 
+  /** 人格卡角色名 → 平台音色 ID（优先精确映射） */
   private val ROLE_VOICES = mapOf(
     "Hayase_Yuuka" to "yuuka",
     "Sorasaki_Hina" to "hina",
     "Tendou_Aris" to "alice",
+    "Tendou_Kei" to "kei",
   )
 
-  fun resolveVoice(role: String, configured: String): String =
-    configured.trim().ifEmpty { ROLE_VOICES[role].orEmpty() }
+  /** 角色后缀 / 常见写法 → 平台音色 ID（给以后新增的人格卡自动识别用） */
+  private val ALIASES = mapOf(
+    "aris" to "alice",
+    "yuka" to "yuuka",
+    "shiroko_terror" to "shiroko-terror",
+  )
+
+  private val VOICE_IDS = setOf(
+    "yuuka", "shiroko", "hina", "alice", "mika", "hoshino", "koyuki", "noa",
+    "arona", "plana", "miyu", "seia", "aru", "shiroko-terror", "fubuki", "kisaki",
+    "miyako", "karin", "hanako", "kayoko", "kanna", "kei", "rio", "rin", "reisa",
+    "midori", "mari", "meidai", "mine", "misaki", "asuna", "neru", "qianming",
+    "qianshi", "akane", "serina", "serika", "hifumi", "riju", "wakamo", "saori",
+    "toki", "momoi", "natsu", "koharu", "chinatsu", "saki", "atsuko", "ako",
+    "haruka", "ichika", "iroha", "ui", "yuzu", "maki", "zhenqin", "nagisa", "azusa",
+  )
+
+  private val VOICE_NAMES = mapOf(
+    "优香" to "yuuka", "白子" to "shiroko", "日奈" to "hina", "爱丽丝" to "alice",
+    "未花" to "mika", "星野" to "hoshino", "小雪" to "koyuki", "诺亚" to "noa",
+    "阿洛娜" to "arona", "普拉娜" to "plana", "美游" to "miyu", "圣娅" to "seia",
+    "爱露" to "aru", "宫子" to "miyako", "花凛" to "karin", "花子" to "hanako",
+    "佳代子" to "kayoko", "康娜" to "kanna", "柯伊" to "kei", "莉音" to "rio",
+    "凛" to "rin", "玲纱" to "reisa", "绿" to "midori", "玛丽" to "mari",
+    "美代" to "meidai", "美弥" to "mine", "美咲" to "misaki", "明日奈" to "asuna",
+    "妮禄" to "neru", "千明" to "qianming", "千世" to "qianshi", "茜" to "akane",
+    "芹娜" to "serina", "芹香" to "serika", "日富美" to "hifumi", "日鞠" to "riju",
+    "若藻" to "wakamo", "纱织" to "saori", "时" to "toki", "桃井" to "momoi",
+    "夏" to "natsu", "小春" to "koharu", "小钩晴" to "chinatsu", "咲" to "saki",
+    "亚津子" to "atsuko", "亚子" to "ako", "遥香" to "haruka", "一花" to "ichika",
+    "伊吕波" to "iroha", "忧" to "ui", "柚子" to "yuzu", "真纪" to "maki",
+    "真琴" to "zhenqin", "渚" to "nagisa", "梓" to "azusa",
+  )
+
+  private val JA_ONLY_VOICES = setOf(
+    "aru", "shiroko-terror", "fubuki", "kisaki", "hanako", "kanna", "kei", "rio",
+    "reisa", "mari", "meidai", "mine", "asuna", "neru", "qianming", "qianshi",
+    "akane", "serika", "hifumi", "riju", "wakamo", "saori", "toki", "natsu",
+    "koharu", "saki", "ako", "haruka", "ichika", "zhenqin", "azusa",
+  )
+
+  private const val DEFAULT_VOICE = "yuuka"
+
+  private val KANA = Regex("[\\u3040-\\u30FF]")
+
+  data class Selection(
+    val voice: String,
+    val language: String,
+    val translate: Boolean,
+  )
+
+  /** 按人格卡角色名 / 中文名自动选音色；识别不了就用默认音色兜底 */
+  fun resolveVoice(role: String, title: String = ""): String {
+    ROLE_VOICES[role]?.let { return it }
+
+    val suffix = role.substringAfterLast('_').lowercase()
+    if (suffix in VOICE_IDS) return suffix
+    ALIASES[suffix]?.let { return it }
+
+    val cleanTitle = title.trim()
+    if (cleanTitle.isNotEmpty()) {
+      VOICE_NAMES.entries
+        .filter { cleanTitle.contains(it.key) }
+        .maxByOrNull { it.key.length }
+        ?.let { return it.value }
+    }
+
+    return DEFAULT_VOICE
+  }
+
+  /**
+   * 选音色并决定语言：
+   * - 回复里有假名 → 日语；否则中文
+   * - 纯日语音色（如 kei）遇到中文文本时打开 translate，让平台先翻译再合成
+   */
+  fun resolve(role: String, title: String, text: String): Selection {
+    val voice = resolveVoice(role, title)
+    val isKana = KANA.containsMatchIn(text)
+    val jaOnly = voice in JA_ONLY_VOICES
+
+    return when {
+      jaOnly -> Selection(voice, "ja", translate = !isKana)
+      isKana -> Selection(voice, "ja", translate = false)
+      else -> Selection(voice, "zh", translate = false)
+    }
+  }
 
   /** 去掉模型回复里的 Markdown 噪音，避免朗读出星号和反引号 */
   fun clean(text: String): String {
@@ -193,25 +288,34 @@ object VoiceCatalog {
 
   /**
    * 把整段文本合成到缓存目录，返回按顺序排列的 mp3 文件。
-   * 命中本地缓存直接复用（文本 + 音色相同），不重复请求。
+   * 音色和语言由角色自动识别；命中本地缓存直接复用。
    */
-  suspend fun synthesizeAll(context: android.content.Context, apiKey: String, voice: String, text: String): List<File> {
-    val chunks = splitText(clean(text))
+  suspend fun synthesizeAll(
+    context: android.content.Context,
+    apiKey: String,
+    role: String,
+    title: String,
+    text: String,
+  ): List<File> {
+    val cleaned = clean(text)
+    val chunks = splitText(cleaned)
 
     if (chunks.isEmpty()) throw VoiceException("没有可朗读的文字")
 
+    val selection = resolve(role, title, cleaned)
     val client = VoiceClient(apiKey)
     val dir = File(context.cacheDir, "tts").apply { mkdirs() }
-    val safeVoice = voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
+    val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
 
     return chunks.map { chunk ->
-      val name = safeVoice + "_" + Integer.toHexString((voice + "|" + chunk).hashCode()) + "_" + chunk.length + ".mp3"
+      val key = selection.voice + "|" + selection.language + "|" + selection.translate + "|" + chunk
+      val name = safeVoice + "_" + Integer.toHexString(key.hashCode()) + "_" + chunk.length + ".mp3"
       val file = File(dir, name)
 
       if (file.isFile && file.length() > 0) {
         file
       } else {
-        val bytes = client.synthesize(chunk, voice)
+        val bytes = client.synthesize(chunk, selection.voice, selection.language, selection.translate)
 
         if (bytes.isEmpty()) throw VoiceException("语音服务返回了空音频")
 

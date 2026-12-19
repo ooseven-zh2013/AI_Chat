@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
 
         if (showSettings) {
           SettingsScreen(
+            role = chatViewModel.ui.role,
+            roleTitle = chatViewModel.ui.displayName,
             onBack = {
               // 设置可能改过 base_url / key / model，回来必须重建客户端
               chatViewModel.reloadConfig()

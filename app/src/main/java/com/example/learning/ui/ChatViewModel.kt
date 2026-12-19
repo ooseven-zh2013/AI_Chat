@@ -317,12 +317,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
-    val voice = VoiceCatalog.resolveVoice(ui.role, settings.voiceId)
-
-    if (voice.isEmpty()) {
-      ui = ui.copy(error = "当前角色还没配语音音色，去「设置」里选一个")
-      return
-    }
+    val role = ui.role
+    val roleTitle = ui.displayName
 
     voiceJob?.cancel()
     voicePlayer.stop()
@@ -332,7 +328,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     voiceJob = viewModelScope.launch {
       try {
-        val files = VoiceCatalog.synthesizeAll(getApplication(), apiKey, voice, text)
+        val files = VoiceCatalog.synthesizeAll(getApplication(), apiKey, role, roleTitle, text)
 
         if (ui.speakingIndex != index) return@launch
 
@@ -449,10 +445,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           busy = false,
         )
 
-        // 设置里开了自动朗读，就把刚收到的回复读出来
-        val autoVoice = VoiceCatalog.resolveVoice(role, settings.voiceId)
-
-        if (settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank() && autoVoice.isNotEmpty()) {
+        // 设置里开了自动朗读，就把刚收到的回复读出来（音色按角色自动识别）
+        if (settings.voiceAutoPlay && settings.voiceApiKey.isNotBlank()) {
           val lastIndex = visible.lastIndex
           if (lastIndex >= 0 && visible[lastIndex].role == ChatMessage.ASSISTANT) {
             startSpeaking(lastIndex, visible[lastIndex].content)

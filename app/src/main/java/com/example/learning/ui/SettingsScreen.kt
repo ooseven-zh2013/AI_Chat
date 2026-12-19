@@ -41,9 +41,7 @@ import com.example.learning.ai.ErrorTranslator
 import com.example.learning.ai.OpenAiClient
 import com.example.learning.data.SettingsStore
 import com.example.learning.voice.VoiceCatalog
-import com.example.learning.voice.VoiceClient
 import com.example.learning.voice.VoiceException
-import com.example.learning.voice.VoiceInfo
 import com.example.learning.voice.VoicePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -54,7 +52,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = "") {
   val context = LocalContext.current
   val store = remember { SettingsStore(context) }
   val scope = rememberCoroutineScope()
@@ -70,10 +68,7 @@ fun SettingsScreen(onBack: () -> Unit) {
   var busy by remember { mutableStateOf(false) }
 
   var voiceApiKey by remember { mutableStateOf(store.voiceApiKey) }
-  var voiceId by remember { mutableStateOf(store.voiceId) }
   var voiceAutoPlay by remember { mutableStateOf(store.voiceAutoPlay) }
-  var voices by remember { mutableStateOf<List<VoiceInfo>>(emptyList()) }
-  var showVoices by remember { mutableStateOf(false) }
 
   val player = remember { VoicePlayer() }
 
@@ -83,7 +78,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
   fun persist() {
     store.save(baseUrl, apiKey, model)
-    store.saveVoice(voiceApiKey, voiceId, voiceAutoPlay)
+    store.saveVoice(voiceApiKey, voiceAutoPlay)
   }
 
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
@@ -243,7 +238,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             apiKey = store.apiKey
             model = store.model
             voiceApiKey = store.voiceApiKey
-            voiceId = store.voiceId
             voiceAutoPlay = store.voiceAutoPlay
 
             status = "已恢复默认值（语音设置也清空了）"
@@ -266,48 +260,11 @@ fun SettingsScreen(onBack: () -> Unit) {
         singleLine = true,
       )
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedTextField(
-          value = voiceId,
-          onValueChange = { voiceId = it },
-          modifier = Modifier.weight(1f),
-          label = { Text("音色 ID") },
-          placeholder = { Text("留空按角色自动选") },
-          singleLine = true,
-        )
-
-        OutlinedButton(
-          onClick = {
-            scope.launch {
-              busy = true
-              ok = null
-              status = "拉取音色列表…"
-
-              try {
-                val list = VoiceClient(voiceApiKey.trim()).listVoices()
-
-                voices = list
-                status = if (list.isEmpty()) "没返回音色" else "拿到 ${list.size} 个音色"
-                ok = list.isNotEmpty()
-
-                if (list.isNotEmpty()) showVoices = true
-              } catch (cancelled: CancellationException) {
-                throw cancelled
-              } catch (error: Exception) {
-                status = VoiceCatalog.describe(error)
-                ok = false
-              } finally {
-                busy = false
-              }
-            }
-          },
-          enabled = !busy,
-          modifier = Modifier.padding(top = 8.dp),
-        ) { Text("音色列表") }
-      }
+      Text(
+        text = "音色自动按当前角色识别（早濑优香→优香、空崎日奈→日奈、天童爱丽丝→爱丽丝、天童凯伊→柯伊；未收录角色默认用优香）。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -330,17 +287,21 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             try {
               val key = voiceApiKey.trim()
-              val voice = voiceId.trim()
 
               if (key.isEmpty()) throw VoiceException("还没填语音 API Key")
-              if (voice.isEmpty()) throw VoiceException("还没填音色 ID，先点「音色列表」选一个")
 
-              val files = VoiceCatalog.synthesizeAll(context, key, voice, "老师，今天也要一起加油哦！")
+              val files = VoiceCatalog.synthesizeAll(
+                context,
+                key,
+                role,
+                roleTitle,
+                "老师，今天也要一起加油哦！",
+              )
 
               player.stop()
               player.play(files)
 
-              status = "语音合成正常"
+              status = "语音合成正常（音色：${VoiceCatalog.resolveVoice(role, roleTitle)}）"
               ok = true
             } catch (cancelled: CancellationException) {
               throw cancelled
@@ -382,37 +343,6 @@ fun SettingsScreen(onBack: () -> Unit) {
       },
       confirmButton = {
         TextButton(onClick = { showModels = false }) { Text("关闭") }
-      },
-    )
-  }
-
-  if (showVoices) {
-    AlertDialog(
-      onDismissRequest = { showVoices = false },
-      title = { Text("选择音色（${voices.size}）") },
-      text = {
-        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-          items(voices, key = { it.id }) { info ->
-            val label = "${info.name}（${info.id}）"
-
-            TextButton(
-              onClick = {
-                voiceId = info.id
-                showVoices = false
-              },
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Text(
-                text = if (info.id == voiceId) "● $label" else label,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Start,
-              )
-            }
-          }
-        }
-      },
-      confirmButton = {
-        TextButton(onClick = { showVoices = false }) { Text("关闭") }
       },
     )
   }

@@ -51,23 +51,15 @@ class SettingsStore(context: Context) {
       prefs.edit().putString(KEY_VOICE_API_KEY, value.trim()).apply()
     }
 
-  /** 音色 ID；留空时按人格角色用默认映射 */
-  var voiceId: String
-    get() = prefs.getString(KEY_VOICE_ID, null) ?: ""
-    set(value) {
-      prefs.edit().putString(KEY_VOICE_ID, value.trim()).apply()
-    }
-
   var voiceAutoPlay: Boolean
     get() = prefs.getBoolean(KEY_VOICE_AUTO_PLAY, false)
     set(value) {
       prefs.edit().putBoolean(KEY_VOICE_AUTO_PLAY, value).apply()
     }
 
-  fun saveVoice(apiKey: String, voiceId: String, autoPlay: Boolean) {
+  fun saveVoice(apiKey: String, autoPlay: Boolean) {
     prefs.edit()
       .putString(KEY_VOICE_API_KEY, apiKey.trim())
-      .putString(KEY_VOICE_ID, voiceId.trim())
       .putBoolean(KEY_VOICE_AUTO_PLAY, autoPlay)
       .apply()
   }
@@ -85,7 +77,6 @@ class SettingsStore(context: Context) {
     const val KEY_API_KEY = "api_key"
     const val KEY_MODEL = "model"
     const val KEY_VOICE_API_KEY = "voice_api_key"
-    const val KEY_VOICE_ID = "voice_id"
     const val KEY_VOICE_AUTO_PLAY = "voice_auto_play"
   }
 }
