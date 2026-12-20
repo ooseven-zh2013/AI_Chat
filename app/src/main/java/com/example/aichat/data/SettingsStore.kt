@@ -72,6 +72,13 @@ class SettingsStore(private val context: Context) {
       .apply()
   }
 
+  /** 开发者模式：设置页版本号连点 7 次并输入密码后开启，持久保存 */
+  var developerMode: Boolean
+    get() = prefs.getBoolean(KEY_DEVELOPER_MODE, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_DEVELOPER_MODE, value).apply()
+    }
+
   /** 清掉用户改动，回到 ai.properties 的默认值 */
   fun reset() {
     prefs.edit().clear().apply()
@@ -87,5 +94,6 @@ class SettingsStore(private val context: Context) {
     const val KEY_VOICE_API_KEY = "voice_api_key"
     const val KEY_VOICE_AUTO_PLAY = "voice_auto_play"
     const val KEY_VOICE_LANGUAGE = "voice_language"
+    const val KEY_DEVELOPER_MODE = "developer_mode"
   }
 }

@@ -1,6 +1,7 @@
 package com.example.aichat.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.aichat.BuildConfig
@@ -48,6 +52,9 @@ import com.example.aichat.voice.VoiceCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** 隐藏入口密码：设置页版本号连点 7 次后输入 */
+private const val DEVELOPER_PASSWORD = "112358"
+
 /**
  * 设置页。原来那个「接口自检」页的功能全部并到这里了：
  * 编辑配置、拉模型列表、测连接，一个页面解决。
@@ -59,6 +66,19 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   val resources = LocalResources.current
   val store = remember { SettingsStore(context) }
   val scope = rememberCoroutineScope()
+
+  var showDeveloper by remember { mutableStateOf(false) }
+
+  if (showDeveloper) {
+    DeveloperScreen(
+      onBack = { showDeveloper = false },
+      onExit = {
+        store.developerMode = false
+        showDeveloper = false
+      },
+    )
+    return
+  }
 
   var baseUrl by remember { mutableStateOf(store.baseUrl) }
   var apiKey by remember { mutableStateOf(store.apiKey) }
@@ -75,6 +95,13 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   var voiceLanguage by remember { mutableStateOf(store.voiceLanguage) }
   var showLanguages by remember { mutableStateOf(false) }
   var showPreview by remember { mutableStateOf(false) }
+
+  var developerMode by remember { mutableStateOf(store.developerMode) }
+  var showDeveloperPassword by remember { mutableStateOf(false) }
+  var developerPassword by remember { mutableStateOf("") }
+  var developerPasswordWrong by remember { mutableStateOf(false) }
+  var versionTaps by remember { mutableStateOf(0) }
+  var lastVersionTapAt by remember { mutableStateOf(0L) }
 
   val voiceId = VoiceCatalog.resolveVoice(role, roleTitle)
   var supportedLanguages by remember {
@@ -114,6 +141,24 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
   fun draftClient(requireModel: Boolean): Result<OpenAiClient> =
     AiConfig.create(context, baseUrl, apiKey, model, requireModel).map { OpenAiClient(it, context) }
+
+  // 版本号连点 7 次（停顿超过 1.5 秒重新计数）弹出密码框
+  fun onVersionClick() {
+    if (developerMode) return
+
+    val now = System.currentTimeMillis()
+    val count = if (now - lastVersionTapAt > 1500L) 1 else versionTaps + 1
+    lastVersionTapAt = now
+
+    if (count >= 7) {
+      versionTaps = 0
+      developerPassword = ""
+      developerPasswordWrong = false
+      showDeveloperPassword = true
+    } else {
+      versionTaps = count
+    }
+  }
 
   // 系统返回键和顶栏「返回」保持一致：保存并回聊天页，别直接退出 App
   BackHandler {
@@ -274,6 +319,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             voiceApiKey = store.voiceApiKey
             voiceAutoPlay = store.voiceAutoPlay
             voiceLanguage = store.voiceLanguage
+            developerMode = store.developerMode
 
             status = resources.getString(R.string.settings_reset_done)
             ok = true
@@ -347,11 +393,18 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         Text(stringResource(R.string.voice_preview_open))
       }
 
+      if (developerMode) {
+        OutlinedButton(onClick = { showDeveloper = true }) {
+          Text(stringResource(R.string.developer_entry))
+        }
+      }
+
       Text(
         text = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
         modifier = Modifier
           .fillMaxWidth()
-          .padding(top = 12.dp),
+          .padding(top = 12.dp)
+          .clickable { onVersionClick() },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -427,6 +480,54 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
       initialVoice = voiceId,
       initialLanguage = effectiveLanguage,
       onDismiss = { showPreview = false },
+    )
+  }
+
+  if (showDeveloperPassword) {
+    AlertDialog(
+      onDismissRequest = { showDeveloperPassword = false },
+      title = { Text(stringResource(R.string.developer_password_title)) },
+      text = {
+        Column {
+          OutlinedTextField(
+            value = developerPassword,
+            onValueChange = {
+              developerPassword = it
+              developerPasswordWrong = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.developer_password_label)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+          )
+          if (developerPasswordWrong) {
+            Text(
+              text = stringResource(R.string.developer_password_wrong),
+              modifier = Modifier.padding(top = 8.dp),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          if (developerPassword == DEVELOPER_PASSWORD) {
+            store.developerMode = true
+            developerMode = true
+            showDeveloperPassword = false
+            showDeveloper = true
+          } else {
+            developerPasswordWrong = true
+          }
+        }) { Text(stringResource(R.string.developer_password_confirm)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeveloperPassword = false }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
     )
   }
 }
