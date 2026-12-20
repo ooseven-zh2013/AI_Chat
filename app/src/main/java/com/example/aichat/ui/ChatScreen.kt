@@ -46,12 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.aichat.R
 import com.example.aichat.ai.ChatMessage
+import com.example.aichat.data.SettingsStore
 
 /**
  * 对话页。Python 版的 REPL 在这里被彻底换掉：
@@ -59,9 +61,16 @@ import com.example.aichat.ai.ChatMessage
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel()) {
+fun ChatScreen(
+  onOpenSettings: () -> Unit,
+  viewModel: ChatViewModel = viewModel(),
+  onOpenContextEditor: () -> Unit = {},
+) {
   val ui = viewModel.ui
   val fallbackTitle = stringResource(R.string.chat_title_fallback)
+  // 开发者模式下顶栏才显示「改上下文」入口
+  val context = LocalContext.current
+  val developerMode = remember { SettingsStore(context).developerMode }
 
   var input by rememberSaveable { mutableStateOf("") }
   var showRoles by remember { mutableStateOf(false) }
@@ -97,6 +106,9 @@ fun ChatScreen(onOpenSettings: () -> Unit, viewModel: ChatViewModel = viewModel(
           }
         },
         actions = {
+          if (developerMode && ui.role.isNotEmpty()) {
+            TextButton(onClick = onOpenContextEditor) { Text(stringResource(R.string.action_context)) }
+          }
           TextButton(onClick = { showRoles = true }) { Text(stringResource(R.string.action_roles)) }
           TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_settings)) }
           TextButton(onClick = { showClear = true }, enabled = !ui.busy) { Text(stringResource(R.string.action_clear)) }

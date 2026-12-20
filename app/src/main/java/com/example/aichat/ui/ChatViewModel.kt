@@ -141,6 +141,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     probeVoiceLanguages()
   }
 
+  /** 开发者改完当前角色的上下文存档后调用：重新读档并刷新聊天页 */
+  fun reloadContext() {
+    val current = session ?: return
+
+    stopSpeaking()
+    streamJob?.cancel()
+    client?.cancelStream()
+    cancelRequested = false
+
+    val opened = try {
+      SessionRepository.open(persona, store, current.role)
+    } catch (error: Exception) {
+      ui = ui.copy(
+        busy = false,
+        streaming = "",
+        error = error.message ?: str(R.string.session_open_failed),
+      )
+      return
+    }
+
+    session = opened
+
+    ui = ui.copy(
+      messages = opened.visibleMessages(),
+      streaming = "",
+      busy = false,
+      error = null,
+      pendingText = null,
+      notice = null,
+      speakingIndex = null,
+      speakingLoading = false,
+      speakingReveal = null,
+      awaitingVoice = false,
+    )
+  }
+
   private fun bootstrap() {
     configResult.exceptionOrNull()?.let { failure ->
       ui = ui.copy(loading = false, configError = failure.message)

@@ -71,6 +71,8 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
 
   if (showDeveloper) {
     DeveloperScreen(
+      role = role,
+      roleTitle = roleTitle,
       onBack = { showDeveloper = false },
       onExit = {
         store.developerMode = false

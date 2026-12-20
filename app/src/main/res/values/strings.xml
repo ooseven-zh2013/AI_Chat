@@ -2,6 +2,7 @@
     <string name="app_name">AI Chat</string>
 
     <!-- 通用操作 -->
+    <string name="action_context">改上下文</string>
     <string name="action_roles">角色</string>
     <string name="action_settings">设置</string>
     <string name="action_clear">清空</string>
@@ -54,8 +55,23 @@
     <string name="settings_version">版本 %1$s</string>
     <string name="developer_title">开发者模式</string>
     <string name="developer_entry">进入开发者模式</string>
-    <string name="developer_placeholder">开发者模式已开启，功能后续再加。</string>
+    <string name="developer_placeholder">开发者模式已开启。</string>
     <string name="developer_exit">退出开发者模式</string>
+    <string name="developer_role_info">当前角色：%1$s（%2$s）</string>
+    <string name="developer_context_title">修改上下文</string>
+    <string name="developer_context_desc">下面是当前角色发给模型的对话上下文（system 人格提示词不在这里改）。空内容的消息不能保存，连续同角色的消息会自动合并。</string>
+    <string name="context_role_user">用户</string>
+    <string name="context_role_assistant">助手</string>
+    <string name="context_delete">删除</string>
+    <string name="context_add_user">添加用户消息</string>
+    <string name="context_add_assistant">添加助手消息</string>
+    <string name="context_save">保存上下文</string>
+    <string name="context_empty">当前没有对话记录，点下面的按钮添加一条。</string>
+    <string name="context_no_role">当前没有打开的角色会话</string>
+    <string name="context_error_empty">有消息内容为空，请填写或删掉它</string>
+    <string name="context_error_last_user">最后一条不能是用户消息，请补一条助手消息或删掉它</string>
+    <string name="context_load_failed">读取上下文失败：%1$s</string>
+    <string name="context_save_failed">保存上下文失败：%1$s</string>
     <string name="developer_password_title">进入开发者模式</string>
     <string name="developer_password_label">密码</string>
     <string name="developer_password_wrong">密码不对</string>
