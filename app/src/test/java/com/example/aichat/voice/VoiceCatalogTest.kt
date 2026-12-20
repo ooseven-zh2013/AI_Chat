@@ -60,6 +60,25 @@ class VoiceCatalogTest {
   }
 
   @Test
+  fun previewSelection_usesExplicitVoiceAndDetectsTranslation() {
+    val zh = VoiceCatalog.previewSelection("mika", "zh", "老师早上好")
+    assertEquals("mika", zh.voice)
+    assertEquals("zh", zh.language)
+    assertFalse(zh.translate)
+
+    // 日语和中文文本不匹配时开翻译
+    val jaFromChinese = VoiceCatalog.previewSelection("kei", "ja", "老师早上好")
+    assertEquals("ja", jaFromChinese.language)
+    assertTrue(jaFromChinese.translate)
+
+    val zhFromJapanese = VoiceCatalog.previewSelection("mika", "zh", "おはよう、先生")
+    assertTrue(zhFromJapanese.translate)
+
+    val ja = VoiceCatalog.previewSelection("mika", "ja", "おはよう、先生")
+    assertFalse(ja.translate)
+  }
+
+  @Test
   fun clean_stripsMarkdownNoise() {
     val raw = """
       ## 标题

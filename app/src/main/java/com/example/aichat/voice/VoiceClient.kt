@@ -447,6 +447,35 @@ object VoiceCatalog {
     supported: List<String>? = null,
   ): SpeechPlan {
     val cleaned = clean(text)
+    return buildPlan(context, cleaned, resolve(role, title, cleaned, preferredLanguage, supported))
+  }
+
+  /**
+   * 试听工具用：按指定音色和语言生成朗读计划（不随角色变化）。
+   * 文本文字和所选语言不一致时自动开翻译，和聊天朗读的规则一致。
+   */
+  fun preparePreview(
+    context: android.content.Context,
+    text: String,
+    voice: String,
+    language: String,
+  ): SpeechPlan {
+    val cleaned = clean(text)
+    return buildPlan(context, cleaned, previewSelection(voice, language, cleaned))
+  }
+
+  internal fun previewSelection(voice: String, language: String, text: String): Selection {
+    val isKana = KANA.containsMatchIn(text)
+    val translate = when (language) {
+      "ja" -> !isKana
+      "zh" -> isKana
+      else -> false
+    }
+    return Selection(voice, language, translate)
+  }
+
+  /** 按 \n 行切分文本并映射到本地缓存文件（不发起网络请求） */
+  private fun buildPlan(context: android.content.Context, cleaned: String, selection: Selection): SpeechPlan {
     val lines = splitSpeechLines(cleaned)
 
     if (lines.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
@@ -470,7 +499,8 @@ object VoiceCatalog {
       }
     }
 
-    val selection = resolve(role, title, cleaned, preferredLanguage, supported)
+    if (sentences.isEmpty()) throw VoiceException(context.getString(R.string.voice_no_text))
+
     // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
     val dir = File(context.filesDir, "tts").apply { mkdirs() }
     val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }

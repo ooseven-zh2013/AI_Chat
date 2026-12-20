@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +44,6 @@ import com.example.aichat.ai.ErrorTranslator
 import com.example.aichat.ai.OpenAiClient
 import com.example.aichat.data.SettingsStore
 import com.example.aichat.voice.VoiceCatalog
-import com.example.aichat.voice.VoiceException
-import com.example.aichat.voice.VoicePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -76,6 +73,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
   var voiceAutoPlay by remember { mutableStateOf(store.voiceAutoPlay) }
   var voiceLanguage by remember { mutableStateOf(store.voiceLanguage) }
   var showLanguages by remember { mutableStateOf(false) }
+  var showPreview by remember { mutableStateOf(false) }
 
   val voiceId = VoiceCatalog.resolveVoice(role, roleTitle)
   var supportedLanguages by remember {
@@ -105,12 +103,6 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
     "zh" -> resources.getString(R.string.language_zh)
     "ja" -> resources.getString(R.string.language_ja)
     else -> code.uppercase()
-  }
-
-  val player = remember { VoicePlayer(context) }
-
-  DisposableEffect(Unit) {
-    onDispose { player.stop() }
   }
 
   fun persist() {
@@ -350,48 +342,9 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         Text(text = stringResource(R.string.settings_voice_auto_play), style = MaterialTheme.typography.bodyMedium)
       }
 
-      OutlinedButton(
-        onClick = {
-          scope.launch {
-            busy = true
-            ok = null
-            status = resources.getString(R.string.settings_voice_testing)
-
-            try {
-              val key = voiceApiKey.trim()
-
-              if (key.isEmpty()) throw VoiceException(resources.getString(R.string.voice_key_missing))
-
-              val files = VoiceCatalog.synthesizeAll(
-                context,
-                key,
-                role,
-                roleTitle,
-                resources.getString(R.string.voice_test_sentence),
-                preferredLanguage = effectiveLanguage,
-                supported = supportedLanguages,
-              )
-
-              player.stop()
-              player.play(files)
-
-              status = resources.getString(
-                R.string.settings_voice_test_ok,
-                VoiceCatalog.resolveVoice(role, roleTitle),
-              )
-              ok = true
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (error: Exception) {
-              status = VoiceCatalog.describe(context, error)
-              ok = false
-            } finally {
-              busy = false
-            }
-          }
-        },
-        enabled = !busy,
-      ) { Text(stringResource(R.string.settings_voice_test_button)) }
+      OutlinedButton(onClick = { showPreview = true }) {
+        Text(stringResource(R.string.voice_preview_open))
+      }
     }
   }
 
@@ -454,6 +407,15 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
       confirmButton = {
         TextButton(onClick = { showModels = false }) { Text(stringResource(R.string.action_close)) }
       },
+    )
+  }
+
+  if (showPreview) {
+    VoicePreviewDialog(
+      apiKey = voiceApiKey,
+      initialVoice = voiceId,
+      initialLanguage = effectiveLanguage,
+      onDismiss = { showPreview = false },
     )
   }
 }
