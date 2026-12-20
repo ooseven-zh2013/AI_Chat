@@ -1,5 +1,7 @@
 MIT + NO CLAUDE License (MITNC-1.0-ClaudeVariants)
 SPDX-License-Identifier: LicenseRef-MITNC-1.0-ClaudeVariants
+See NOTICE.md for third-party references and attribution.
+第三方参考与致谢见 NOTICE.md。
 
 A modified version of MITNC-1.0 (https://github.com/the-shop/mitnc): the
 exclusion applies to every Claude Variant as defined in Section 2(a),
