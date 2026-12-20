@@ -57,10 +57,18 @@ class SettingsStore(private val context: Context) {
       prefs.edit().putBoolean(KEY_VOICE_AUTO_PLAY, value).apply()
     }
 
-  fun saveVoice(apiKey: String, autoPlay: Boolean) {
+  /** 朗读语言：auto 按角色音色与文本自动判断，或 zh / ja 等语言代码 */
+  var voiceLanguage: String
+    get() = prefs.getString(KEY_VOICE_LANGUAGE, null) ?: "auto"
+    set(value) {
+      prefs.edit().putString(KEY_VOICE_LANGUAGE, value.trim().ifEmpty { "auto" }).apply()
+    }
+
+  fun saveVoice(apiKey: String, autoPlay: Boolean, language: String = "auto") {
     prefs.edit()
       .putString(KEY_VOICE_API_KEY, apiKey.trim())
       .putBoolean(KEY_VOICE_AUTO_PLAY, autoPlay)
+      .putString(KEY_VOICE_LANGUAGE, language.trim().ifEmpty { "auto" })
       .apply()
   }
 
@@ -78,5 +86,6 @@ class SettingsStore(private val context: Context) {
     const val KEY_MODEL = "model"
     const val KEY_VOICE_API_KEY = "voice_api_key"
     const val KEY_VOICE_AUTO_PLAY = "voice_auto_play"
+    const val KEY_VOICE_LANGUAGE = "voice_language"
   }
 }

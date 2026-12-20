@@ -86,6 +86,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     bootstrap()
+    probeVoiceLanguages()
+  }
+
+  /** 后台探测当前语音平台各音色支持的语言，失败不打扰用户（有内置表兜底） */
+  private fun probeVoiceLanguages() {
+    val key = settings.voiceApiKey.trim()
+    if (key.isEmpty()) return
+    val role = session?.role ?: return
+    val title = ui.displayName
+    viewModelScope.launch {
+      VoiceCatalog.detectLanguages(getApplication(), key, role, title)
+    }
   }
 
   // ==================== 初始化 ====================
@@ -125,6 +137,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     } else {
       ui = ui.copy(loading = false)
     }
+
+    probeVoiceLanguages()
   }
 
   private fun bootstrap() {
@@ -384,7 +398,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     voiceJob = viewModelScope.launch {
       try {
         val ready = prepared ?: run {
-          val plan = VoiceCatalog.prepareSpeech(app, role, roleTitle, text)
+          val plan = VoiceCatalog.prepareSpeech(
+            app, role, roleTitle, text,
+            preferredLanguage = settings.voiceLanguage,
+          )
           val client = VoiceClient(apiKey, app)
           val first = VoiceCatalog.ensureSentence(app, client, plan, 0)
           PreparedSpeech(plan, client, first)
@@ -559,7 +576,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
           var prepareError: String? = null
 
           try {
-            val plan = VoiceCatalog.prepareSpeech(app, role, ui.displayName, reply)
+            val plan = VoiceCatalog.prepareSpeech(
+              app, role, ui.displayName, reply,
+              preferredLanguage = settings.voiceLanguage,
+            )
             val voice = VoiceClient(settings.voiceApiKey.trim(), app)
             val first = VoiceCatalog.ensureSentence(app, voice, plan, 0)
             prepared = PreparedSpeech(plan, voice, first)

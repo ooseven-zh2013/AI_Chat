@@ -3,6 +3,7 @@ package com.example.aichat.voice
 import android.content.Context
 import com.example.aichat.R
 import com.example.aichat.ai.ErrorTranslator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -149,6 +150,34 @@ object VoiceCatalog {
     "Sorasaki_Hina" to "hina",
     "Tendou_Aris" to "alice",
     "Tendou_Kei" to "kei",
+    // 三一综合学园
+    "Misono_Mika" to "mika",
+    "Yurizono_Seia" to "seia",
+    "Kirifuji_Nagisa" to "nagisa",
+    "Shirasu_Azusa" to "azusa",
+    "Shimoe_Koharu" to "koharu",
+    "Urawa_Hanako" to "hanako",
+    "Ajitani_Hifumi" to "hifumi",
+    "Aomori_Mine" to "mine",
+    "Washimi_Serina" to "serina",
+    "Iochi_Mari" to "mari",
+    "Uzawa_Reisa" to "reisa",
+    "Nakamasa_Ichika" to "ichika",
+    "Koseki_Ui" to "ui",
+    "Yutori_Natsu" to "natsu",
+    // 格黑娜学园
+    "Hinomiya_Chinatsu" to "chinatsu",
+    "Amau_Ako" to "ako",
+    "Rikuhachima_Aru" to "aru",
+    "Onikata_Kayoko" to "kayoko",
+    "Igusa_Haruka" to "haruka",
+    "Natsume_Iroha" to "iroha",
+    "Hanuma_Makoto" to "zhenqin",
+    "Motomiya_Chiaki" to "qianming",
+    // 阿拜多斯
+    "Takanashi_Hoshino" to "hoshino",
+    "Sunaookami_Shiroko" to "shiroko",
+    "Kuromi_Serika" to "serika",
   )
 
   /** 角色后缀 / 常见写法 → 平台音色 ID（给以后新增的人格卡自动识别用） */
@@ -185,12 +214,32 @@ object VoiceCatalog {
     "真琴" to "zhenqin", "渚" to "nagisa", "梓" to "azusa",
   )
 
-  private val JA_ONLY_VOICES = setOf(
-    "aru", "shiroko-terror", "fubuki", "kisaki", "hanako", "kanna", "kei", "rio",
-    "reisa", "mari", "meidai", "mine", "asuna", "neru", "qianming", "qianshi",
-    "akane", "serika", "hifumi", "riju", "wakamo", "saori", "toki", "natsu",
-    "koharu", "saki", "ako", "haruka", "ichika", "zhenqin", "azusa",
+  /** 平台 /v1/voices 返回的各音色支持语言（内置兜底，运行时可用 listVoices 刷新） */
+  private val VOICE_LANGUAGES = mapOf(
+    "yuuka" to listOf("zh", "ja"), "shiroko" to listOf("zh", "ja"), "hina" to listOf("zh", "ja"),
+    "alice" to listOf("zh", "ja"), "mika" to listOf("zh", "ja"), "hoshino" to listOf("zh", "ja"),
+    "koyuki" to listOf("zh", "ja"), "noa" to listOf("zh", "ja"), "arona" to listOf("zh", "ja"),
+    "plana" to listOf("zh", "ja"), "miyu" to listOf("zh", "ja"), "seia" to listOf("zh", "ja"),
+    "aru" to listOf("ja"), "shiroko-terror" to listOf("ja"), "fubuki" to listOf("ja"),
+    "kisaki" to listOf("ja"), "miyako" to listOf("zh", "ja"), "karin" to listOf("zh", "ja"),
+    "hanako" to listOf("ja"), "kayoko" to listOf("zh", "ja"), "kanna" to listOf("ja"),
+    "kei" to listOf("ja"), "rio" to listOf("ja"), "rin" to listOf("zh"),
+    "reisa" to listOf("ja"), "midori" to listOf("zh", "ja"), "mari" to listOf("ja"),
+    "meidai" to listOf("ja"), "mine" to listOf("ja"), "misaki" to listOf("zh", "ja"),
+    "asuna" to listOf("ja"), "neru" to listOf("ja"), "qianming" to listOf("ja"),
+    "qianshi" to listOf("ja"), "akane" to listOf("ja"), "serina" to listOf("zh", "ja"),
+    "serika" to listOf("ja"), "hifumi" to listOf("ja"), "riju" to listOf("ja"),
+    "wakamo" to listOf("ja"), "saori" to listOf("ja"), "toki" to listOf("ja"),
+    "momoi" to listOf("zh", "ja"), "natsu" to listOf("ja"), "koharu" to listOf("ja"),
+    "chinatsu" to listOf("zh", "ja"), "saki" to listOf("ja"), "atsuko" to listOf("zh", "ja"),
+    "ako" to listOf("ja"), "haruka" to listOf("ja"), "ichika" to listOf("ja"),
+    "iroha" to listOf("zh", "ja"), "ui" to listOf("zh", "ja"), "yuzu" to listOf("zh", "ja"),
+    "maki" to listOf("zh", "ja"), "zhenqin" to listOf("ja"), "nagisa" to listOf("zh", "ja"),
+    "azusa" to listOf("ja"),
   )
+
+  /** 运行时从 /v1/voices 探测到的最新语言表，优先于内置兜底 */
+  private val remoteLanguages = mutableMapOf<String, List<String>>()
 
   private const val DEFAULT_VOICE = "yuuka"
 
@@ -201,6 +250,38 @@ object VoiceCatalog {
     val language: String,
     val translate: Boolean,
   )
+
+  /** 自动探测所有音色支持的语言，更新内存表后返回指定音色的语言列表 */
+  suspend fun detectLanguages(
+    context: android.content.Context,
+    apiKey: String,
+    role: String,
+    title: String = "",
+  ): List<String> {
+    try {
+      val voices = VoiceClient(apiKey, context).listVoices()
+
+      if (voices.isNotEmpty()) {
+        synchronized(remoteLanguages) {
+          remoteLanguages.clear()
+          voices.forEach { voice ->
+            if (voice.languages.isNotEmpty()) remoteLanguages[voice.id] = voice.languages
+          }
+        }
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      // 探测失败就用内置表兜底，不影响朗读
+    }
+
+    return supportedLanguages(resolveVoice(role, title))
+  }
+
+  /** 某个音色支持的语言；优先用探测结果，没有就用内置表 */
+  fun supportedLanguages(voice: String): List<String> = synchronized(remoteLanguages) {
+    remoteLanguages[voice]?.takeIf { it.isNotEmpty() }
+  } ?: VOICE_LANGUAGES[voice]?.takeIf { it.isNotEmpty() } ?: listOf("zh", "ja")
 
   /** 按人格卡角色名 / 中文名自动选音色；识别不了就用默认音色兜底 */
   fun resolveVoice(role: String, title: String = ""): String {
@@ -223,19 +304,38 @@ object VoiceCatalog {
 
   /**
    * 选音色并决定语言：
-   * - 回复里有假名 → 日语；否则中文
-   * - 纯日语音色（如 kei）遇到中文文本时打开 translate，让平台先翻译再合成
+   * - 用户选了语言且当前音色支持 → 直接用该语言
+   * - 否则自动探测：音色只支持一种语言就用它；支持多语言时按回复里有没有假名判断
+   * - 文本和所选语言的文字不一致时打开 translate，让平台先翻译再合成
    */
-  fun resolve(role: String, title: String, text: String): Selection {
+  fun resolve(
+    role: String,
+    title: String,
+    text: String,
+    preferredLanguage: String = "",
+    supported: List<String>? = null,
+  ): Selection {
     val voice = resolveVoice(role, title)
     val isKana = KANA.containsMatchIn(text)
-    val jaOnly = voice in JA_ONLY_VOICES
+    val available = (supported ?: supportedLanguages(voice)).filter { it.isNotBlank() }
+    val preferred = preferredLanguage.trim().lowercase()
+    val chosen = preferred.takeIf { it.isNotEmpty() && it != "auto" && it in available }
 
-    return when {
-      jaOnly -> Selection(voice, "ja", translate = !isKana)
-      isKana -> Selection(voice, "ja", translate = false)
-      else -> Selection(voice, "zh", translate = false)
+    val language = chosen ?: when {
+      available.size == 1 -> available.first()
+      isKana && "ja" in available -> "ja"
+      "zh" in available -> "zh"
+      available.isNotEmpty() -> available.first()
+      else -> "zh"
     }
+
+    val translate = when (language) {
+      "ja" -> !isKana
+      "zh" -> isKana
+      else -> false
+    }
+
+    return Selection(voice, language, translate)
   }
 
   /** 去掉模型回复里的 Markdown 噪音，避免朗读出星号和反引号 */
@@ -343,6 +443,8 @@ object VoiceCatalog {
     role: String,
     title: String,
     text: String,
+    preferredLanguage: String = "",
+    supported: List<String>? = null,
   ): SpeechPlan {
     val cleaned = clean(text)
     val lines = splitSpeechLines(cleaned)
@@ -368,7 +470,7 @@ object VoiceCatalog {
       }
     }
 
-    val selection = resolve(role, title, cleaned)
+    val selection = resolve(role, title, cleaned, preferredLanguage, supported)
     // 用 filesDir 而不是 cacheDir：系统清缓存时不会把朗读结果一起清掉
     val dir = File(context.filesDir, "tts").apply { mkdirs() }
     val safeVoice = selection.voice.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "voice" }
@@ -418,8 +520,10 @@ object VoiceCatalog {
     role: String,
     title: String,
     text: String,
+    preferredLanguage: String = "",
+    supported: List<String>? = null,
   ): List<File> {
-    val plan = prepareSpeech(context, role, title, text)
+    val plan = prepareSpeech(context, role, title, text, preferredLanguage, supported)
     val client = VoiceClient(apiKey, context)
 
     for (index in plan.sentences.indices) {

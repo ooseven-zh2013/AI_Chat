@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,38 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
 
   var voiceApiKey by remember { mutableStateOf(store.voiceApiKey) }
   var voiceAutoPlay by remember { mutableStateOf(store.voiceAutoPlay) }
+  var voiceLanguage by remember { mutableStateOf(store.voiceLanguage) }
+  var showLanguages by remember { mutableStateOf(false) }
+
+  val voiceId = VoiceCatalog.resolveVoice(role, roleTitle)
+  var supportedLanguages by remember {
+    mutableStateOf(VoiceCatalog.supportedLanguages(voiceId))
+  }
+  var detectingLanguages by remember { mutableStateOf(false) }
+
+  // 进入设置页就自动探测当前角色音色支持哪些语言（失败用内置表兜底）
+  LaunchedEffect(role, roleTitle) {
+    detectingLanguages = true
+    try {
+      supportedLanguages = VoiceCatalog.detectLanguages(context, voiceApiKey.trim(), role, roleTitle)
+    } finally {
+      detectingLanguages = false
+    }
+  }
+
+  // 存档里选的语言如果当前角色音色不支持，实际按自动处理
+  val effectiveLanguage = if (voiceLanguage == "auto" || voiceLanguage in supportedLanguages) {
+    voiceLanguage
+  } else {
+    "auto"
+  }
+
+  fun languageText(code: String): String = when (code) {
+    "auto" -> resources.getString(R.string.settings_voice_language_auto)
+    "zh" -> resources.getString(R.string.language_zh)
+    "ja" -> resources.getString(R.string.language_ja)
+    else -> code.uppercase()
+  }
 
   val player = remember { VoicePlayer(context) }
 
@@ -82,7 +115,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
 
   fun persist() {
     store.save(baseUrl, apiKey, model)
-    store.saveVoice(voiceApiKey, voiceAutoPlay)
+    store.saveVoice(voiceApiKey, voiceAutoPlay, voiceLanguage)
   }
 
   /** 用当前表单的值建客户端，测的是「还没保存的」配置 */
@@ -247,6 +280,7 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
             model = store.model
             voiceApiKey = store.voiceApiKey
             voiceAutoPlay = store.voiceAutoPlay
+            voiceLanguage = store.voiceLanguage
 
             status = resources.getString(R.string.settings_reset_done)
             ok = true
@@ -273,6 +307,36 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+
+      Text(
+        text = if (detectingLanguages) {
+          stringResource(R.string.settings_voice_language_detecting)
+        } else {
+          stringResource(
+            R.string.settings_voice_language_info,
+            voiceId,
+            supportedLanguages.joinToString(" / ") { languageText(it) },
+          )
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.settings_voice_language_label),
+          modifier = Modifier.weight(1f),
+          style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(
+          onClick = { showLanguages = true },
+          enabled = !detectingLanguages,
+        ) { Text(languageText(effectiveLanguage)) }
+      }
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -304,6 +368,8 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
                 role,
                 roleTitle,
                 resources.getString(R.string.voice_test_sentence),
+                preferredLanguage = effectiveLanguage,
+                supported = supportedLanguages,
               )
 
               player.stop()
@@ -327,6 +393,39 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
         enabled = !busy,
       ) { Text(stringResource(R.string.settings_voice_test_button)) }
     }
+  }
+
+  if (showLanguages) {
+    AlertDialog(
+      onDismissRequest = { showLanguages = false },
+      title = { Text(stringResource(R.string.settings_voice_language_dialog_title)) },
+      text = {
+        Column {
+          (listOf("auto") + supportedLanguages).forEach { option ->
+            TextButton(
+              onClick = {
+                voiceLanguage = option
+                showLanguages = false
+              },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = if (option == effectiveLanguage) {
+                  stringResource(R.string.language_option_selected, languageText(option))
+                } else {
+                  stringResource(R.string.language_option_unselected, languageText(option))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Start,
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showLanguages = false }) { Text(stringResource(R.string.action_close)) }
+      },
+    )
   }
 
   if (showModels) {

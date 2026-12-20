@@ -37,6 +37,29 @@ class VoiceCatalogTest {
   }
 
   @Test
+  fun resolve_respectsPreferredLanguageWhenSupported() {
+    // 优香支持中/日，手动选日语时中文文本会翻成日语
+    val forcedJa = VoiceCatalog.resolve("Hayase_Yuuka", "早濑优香", "老师早上好", "ja")
+    assertEquals("ja", forcedJa.language)
+    assertTrue(forcedJa.translate)
+
+    // 手动选中文时日语文本也按中文读
+    val forcedZh = VoiceCatalog.resolve("Hayase_Yuuka", "早濑优香", "おはよう、先生", "zh")
+    assertEquals("zh", forcedZh.language)
+    assertTrue(forcedZh.translate)
+
+    // 凯伊音色只支持日语，选中文时退回自动（仍为日语）
+    val keiZh = VoiceCatalog.resolve("Tendou_Kei", "天童凯伊", "老师早上好", "zh")
+    assertEquals("ja", keiZh.language)
+    assertTrue(keiZh.translate)
+
+    // 内置语言表兜底
+    assertEquals(listOf("ja"), VoiceCatalog.supportedLanguages("kei"))
+    assertEquals(listOf("zh"), VoiceCatalog.supportedLanguages("rin"))
+    assertTrue("zh" in VoiceCatalog.supportedLanguages("yuuka"))
+  }
+
+  @Test
   fun clean_stripsMarkdownNoise() {
     val raw = """
       ## 标题

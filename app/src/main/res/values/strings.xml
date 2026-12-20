@@ -55,6 +55,15 @@
     <string name="settings_voice_api_key_label">语音 API Key（sk-wlpb-…）</string>
     <string name="settings_voice_hint">音色会跟着当前角色自动选，没收录的角色默认用优香。</string>
     <string name="settings_voice_auto_play">自动朗读回复</string>
+    <string name="settings_voice_language_label">语音语言</string>
+    <string name="settings_voice_language_auto">自动（按角色音色与文本判断）</string>
+    <string name="settings_voice_language_detecting">正在探测该角色音色支持的语言…</string>
+    <string name="settings_voice_language_info">当前角色音色：%1$s，支持：%2$s</string>
+    <string name="settings_voice_language_dialog_title">选择语音语言</string>
+    <string name="language_zh">中文</string>
+    <string name="language_ja">日本語</string>
+    <string name="language_option_selected">● %1$s</string>
+    <string name="language_option_unselected">　%1$s</string>
     <string name="settings_voice_testing">生成中…</string>
     <string name="settings_voice_test_ok">语音正常，当前音色：%1$s</string>
     <string name="settings_voice_test_button">测试语音</string>
