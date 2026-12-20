@@ -51,6 +51,7 @@
     <string name="settings_test_chat_button">测试对话</string>
     <string name="settings_saved">已保存，返回后生效</string>
     <string name="settings_reset_done">已恢复默认设置，语音配置也清空了</string>
+    <string name="settings_version">版本 %1$s</string>
     <string name="settings_voice_section">语音朗读（蔚蓝陪伴）\n填好 API Key，就能点每条回复下面的朗读按钮了。</string>
     <string name="settings_voice_api_key_label">语音 API Key（sk-wlpb-…）</string>
     <string name="settings_voice_hint">音色会跟着当前角色自动选，没收录的角色默认用优香。</string>

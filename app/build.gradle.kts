@@ -27,6 +27,24 @@ val keystoreProperties = Properties().apply {
   if (text.isNotBlank()) load(text.reader())
 }
 
+// 版本号：CI 发版时用 -PappVersionName / -PappVersionCode 传入真实版本；
+// 本地构建默认取最近一个 git tag（没有就用 1.0），和当前发布版本对齐。
+fun gitTagVersion(): String {
+  val tag = try {
+    providers.exec {
+      commandLine("git", "describe", "--tags", "--abbrev=0")
+      workingDir(rootProject.projectDir)
+      isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+  } catch (_: Exception) {
+    ""
+  }
+  return tag.removePrefix("v").ifEmpty { "1.0" }
+}
+
+val appVersionName = providers.gradleProperty("appVersionName").orNull?.trim().orEmpty().ifEmpty { gitTagVersion() }
+val appVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
+
 android {
   namespace = "com.example.aichat"
   compileSdk {
@@ -37,8 +55,8 @@ android {
     applicationId = "com.example.aichat"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

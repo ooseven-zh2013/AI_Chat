@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.aichat.BuildConfig
 import com.example.aichat.R
 import com.example.aichat.ai.AiConfig
 import com.example.aichat.ai.ChatMessage
@@ -345,6 +346,16 @@ fun SettingsScreen(onBack: () -> Unit, role: String = "", roleTitle: String = ""
       OutlinedButton(onClick = { showPreview = true }) {
         Text(stringResource(R.string.voice_preview_open))
       }
+
+      Text(
+        text = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 12.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+      )
     }
   }
 
